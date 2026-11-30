@@ -98,7 +98,12 @@ export default async function BordereauxPage({
   // (groupe, ou tuteurs/coachs Medibox), à partir du mois de la mission — ou
   // du mois choisi à la main à la validation (« envoyer à décembre »).
   const suivMois = nextCycle(cycle).month
-  const reglement = (l: Ligne) => moisEcheancierLigne(l, l.provider, ecole)
+  // Une ligne en retard (mission d'un mois déjà envoyé) part au plus tôt dans
+  // ce bordereau, puis suit l'échéancier : un coach Medibox qui déclare en
+  // novembre un cours d'octobre est payé en décembre, pas affiché « à payer
+  // ce mois-ci » (Kaoutar, signalée par Nolwenn le 30/11). Même calcul que
+  // la page de validation et l'envoi des bordereaux.
+  const reglement = (l: Ligne) => moisEcheancierLigne(l, l.provider, ecole, cycle.month)
   const lignes: Ligne[] = []
   const lignesSuivant: Ligne[] = []
   const lignesFutures: Ligne[] = []
