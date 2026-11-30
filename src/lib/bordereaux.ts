@@ -193,6 +193,29 @@ export async function envoyerBordereaux(
     // validation, où l'on voit encore son mois et où l'on peut le changer.
     .or(`bordereau_mois.is.null,bordereau_mois.lte.${cycle.month}`)
   if (duGroupe) promotion = promotion.in('provider_id', duGroupe)
+  // Bordereau du mois déjà facturé : on ne peut plus y ajouter de ligne, la
+  // boucle plus bas le saute. Promue quand même, la ligne s'affichait
+  // « Validée — facturable » sans rien à facturer (cas Élise Morele Schmid,
+  // rattrapage du 25/11/2026). Elle reste validée par le manager, et le
+  // bordereau du mois suivant la reprend.
+  const { data: enAttente } = await db
+    .from('inv_missions')
+    .select('provider_id')
+    .eq('brand', ecole)
+    .eq('status', 'manager_approved')
+    .lte('start_date', cycle.periodEnd)
+    .is('invoice_id', null)
+  const concernes = [...new Set(((enAttente ?? []) as { provider_id: string }[]).map((m) => m.provider_id))]
+  const { data: dejaFactures } = concernes.length
+    ? await db
+        .from('inv_statements')
+        .select('provider_id')
+        .eq('cycle_month', cycle.month)
+        .eq('status', 'invoiced')
+        .in('provider_id', concernes)
+    : { data: [] }
+  const exclus = ((dejaFactures ?? []) as { provider_id: string }[]).map((s) => s.provider_id)
+  if (exclus.length > 0) promotion = promotion.not('provider_id', 'in', `(${exclus.join(',')})`)
   const { data: promues } = await promotion.select('id')
 
   // ---- 1 bis. Étalements : les missions étalées sortent du bordereau, la part
