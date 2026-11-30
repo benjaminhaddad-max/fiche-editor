@@ -858,7 +858,7 @@ export async function templates(brand?: BrandId) {
        <p style="margin:0 0 12px;">La facture <strong>${p.number}</strong> de ${p.supplier}
           (${money(p.total)} TTC) est enregistrée dans les factures validées.</p>
        ${p.created ? '<p style="margin:0;color:#7d8c9e;font-size:13px;">Ce fournisseur n’existait pas : sa fiche a été créée à partir de la facture.</p>' : ''}`,
-      { label: 'Voir les factures', href: `${APP_URL}/admin/factures?onglet=validees` }
+      { label: 'Voir la facture', href: `${APP_URL}/remunerations?vue=factures&onglet=diverses` }
     ),
   }),
 
