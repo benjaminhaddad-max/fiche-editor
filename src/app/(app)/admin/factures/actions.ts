@@ -379,6 +379,45 @@ export async function rattacherExpediteur(fd: FormData): Promise<void> {
   revalidatePath('/remunerations')
 }
 
+/**
+ * Régime d'une facture remontée (déposée ou reçue par email) : AE ou DA.
+ *
+ * Les preneurs de notes sont payés en droits d'auteur (Nolwenn, 30/11/2026) :
+ * la lecture du PDF ne sait pas le deviner, l'admin l'indique ici. Le statut
+ * va sur la fiche du fournisseur (ses prochaines factures suivent), le modèle
+ * DA est figé sur la note. Rien ne se fait sur une facture payée.
+ */
+export async function definirRegimeFacture(fd: FormData): Promise<void> {
+  const user = await requireRole('admin')
+  const id = String(fd.get('invoice_id') ?? '')
+  const regime = String(fd.get('regime') ?? '')
+  const modele = String(fd.get('da_model') ?? '2')
+  if (!id || !['ae', 'da'].includes(regime) || !['2', '3', '4'].includes(modele)) return
+
+  const db = createServiceClient()
+  const brand = await activeBrandId()
+  const { data: facture } = await db
+    .from('inv_invoices')
+    .select('id, provider_id, kind, status')
+    .eq('id', id)
+    .eq('brand', brand)
+    .maybeSingle()
+  if (!facture || facture.kind !== 'misc' || facture.status === 'paid') return
+
+  const employment = regime === 'da' ? 'droits_auteur' : 'independant'
+  await db.from('inv_providers').update({ employment_type: employment }).eq('id', facture.provider_id).eq('brand', brand)
+  await db.from('inv_invoices').update({ da_model: regime === 'da' ? modele : null }).eq('id', id)
+  await logAudit(null, {
+    actorId: user.id,
+    entityType: 'invoice',
+    entityId: id,
+    action: 'regime_facture',
+    payload: { regime, da_model: regime === 'da' ? modele : null },
+  })
+  revalidatePath(`/admin/factures/${id}`)
+  revalidatePath('/remunerations')
+}
+
 export interface RelanceResultat {
   message?: string
   error?: string

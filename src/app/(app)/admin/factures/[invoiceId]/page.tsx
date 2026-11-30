@@ -13,7 +13,8 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import type { Invoice, InvoiceLine } from '@/lib/types'
 import { markInvoicePaid, pushToPennylane } from '@/app/(app)/factures/actions'
 import { ajouterRegularisation, regenererPdf } from '@/app/(app)/admin/factures/correction-actions'
-import { validerEcart } from '@/app/(app)/admin/factures/actions'
+import { definirRegimeFacture, validerEcart } from '@/app/(app)/admin/factures/actions'
+import { netAuteur, tauxAffiche, type ModeleDA } from '@/lib/invoice/net-auteur'
 import { aUnEcart, aVerifier } from '@/lib/invoice/ecart'
 import { Input } from '@/components/ui/Field'
 import { estAuteur, type Employment } from '@/lib/types'
@@ -59,6 +60,12 @@ export default async function AdminInvoicePage({
   const ecart = aUnEcart(invoice)
   const bloque = aVerifier(invoice)
   const corrigeable = auteur && invoice.status !== 'paid' && invoice.pdf_source !== 'uploaded'
+  // Facture remontée (dépôt ou email) : l'admin choisit AE ou DA.
+  const remontee = invoice.kind === 'misc'
+  const modeleDA = (['2', '3', '4'].includes(invoice.da_model ?? '') ? Number(invoice.da_model) : 2) as ModeleDA
+  const calculDA = remontee && auteur
+    ? netAuteur([{ total_ht: Number(invoice.subtotal_ht), pay_basis: 'brut' }], modeleDA)
+    : null
 
   return (
     <>
@@ -178,6 +185,60 @@ export default async function AdminInvoicePage({
         <Card className="mb-6 px-4 py-3 text-sm text-navy/80">
           Synchronisée dans Pennylane le {formatDate(invoice.pennylane_synced_at)} — facture
           d’achat n° {invoice.pennylane_invoice_id}.
+        </Card>
+      )}
+
+      {remontee && (
+        <Card className="mb-6 px-4 py-4 text-sm sm:px-5">
+          <p className="font-semibold text-navy">Régime du fournisseur</p>
+          <p className="mt-1 text-xs text-muted">
+            {auteur
+              ? `Droits d’auteur (DA), modèle ${modeleDA}.`
+              : 'Auto-entrepreneur / indépendant (AE).'}{' '}
+            Le choix s’applique à la fiche de {provider?.legal_name ?? 'ce fournisseur'} : ses prochaines factures suivent.
+          </p>
+          {invoice.status !== 'paid' && (
+            <form action={definirRegimeFacture} className="mt-3 flex flex-wrap items-end gap-3">
+              <input type="hidden" name="invoice_id" value={invoice.id} />
+              <label className="text-xs text-muted">
+                Régime
+                <select name="regime" defaultValue={auteur ? 'da' : 'ae'} className="field mt-1 block">
+                  <option value="ae">AE (auto-entrepreneur)</option>
+                  <option value="da">DA (droits d’auteur)</option>
+                </select>
+              </label>
+              <label className="text-xs text-muted">
+                Modèle DA
+                <select name="da_model" defaultValue={String(modeleDA)} className="field mt-1 block">
+                  <option value="2">Modèle 2 ({tauxAffiche(2)})</option>
+                  <option value="3">Modèle 3 ({tauxAffiche(3)})</option>
+                  <option value="4">Modèle 4 ({tauxAffiche(4)})</option>
+                </select>
+              </label>
+              <SubmitButton size="sm" variant="secondary" pendingLabel="Enregistrement…">
+                Enregistrer
+              </SubmitButton>
+            </form>
+          )}
+          {calculDA && (
+            <div className="mt-3 rounded-md bg-cream-muted px-3 py-2 text-xs text-navy/80">
+              <p>
+                Calcul DA (modèle {modeleDA}), sur {money(calculDA.brutTotal)} brut :
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {calculDA.precompte.map((l) => (
+                  <li key={l.libelle}>
+                    {l.libelle} : − {money(l.montant)}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 font-semibold">Net à verser à l’auteur : {money(calculDA.net)}</p>
+              <p className="mt-1 text-muted">
+                Contribution diffuseur à la charge de la société : {money(calculDA.contributionDiffuseur)}. À comparer au net
+                inscrit sur la note.
+              </p>
+            </div>
+          )}
         </Card>
       )}
 

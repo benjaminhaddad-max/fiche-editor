@@ -3,6 +3,7 @@ import { INVOICE_BUCKET, uploadedPdfPath } from '@/lib/invoice/store'
 import { addDays, round2 } from '@/lib/format'
 import { createServiceClient } from '@/lib/supabase/service'
 import { activeBrandScope, activeBrandId } from '@/lib/brand/actif'
+import { BRANDS, estSiretMaison } from '@/lib/brand/config'
 
 /** Ce qu'on lit sur une facture fournisseur quelconque. */
 export interface LectureFournisseur {
@@ -77,8 +78,28 @@ const SCHEMA = {
   required: ['fournisseur', 'numero', 'date', 'echeance', 'objet', 'total_ht', 'montant_tva', 'total_ttc', 'taux_tva', 'categorie', 'avertissement'],
 } as const
 
+/** Nos propres sociétés (toutes marques) : elles sont le client, jamais l'émetteur. */
+function societesMaison(): { nom: string; siret: string }[] {
+  return Object.values(BRANDS).map((b) => ({ nom: b.company.name, siret: (b.company.siret ?? '').replace(/\D/g, '') }))
+}
+
+/**
+ * Vrai si l'« émetteur » lu est en fait l'une de nos sociétés — un reçu
+ * qu'on a nous-mêmes émis, ou une note d'auteur dont la lecture a pris le
+ * destinataire (Medibox France) pour l'émetteur.
+ */
+export function emetteurEstMaison(f: LectureFournisseur['fournisseur']): boolean {
+  if (estSiretMaison(f.siret)) return true
+  const nom = norm(f.nom)
+  return !!nom && societesMaison().some((m) => norm(m.nom) === nom)
+}
+
 export async function lireFactureFournisseur(pdf: Buffer, categories: string[]): Promise<LectureFournisseur> {
   const client = new Anthropic()
+  const client_ = BRANDS[await activeBrandId()].company
+  const maison = societesMaison()
+    .map((m) => `- ${m.nom} (SIRET ${m.siret})`)
+    .join('\n')
   const response = await client.messages.create({
     model: 'claude-opus-5',
     max_tokens: 16000,
@@ -91,7 +112,11 @@ export async function lireFactureFournisseur(pdf: Buffer, categories: string[]):
           { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf.toString('base64') } },
           {
             type: 'text',
-            text: `Cette facture a été adressée à Diploma Santé, qui en est le CLIENT. Extrais l'identité de l'ÉMETTEUR (le fournisseur) et les montants, tels qu'ils sont écrits, sans rien inventer : un champ texte absent vaut une chaîne vide, un montant absent vaut null.
+            text: `Cette facture a été adressée à ${client_.name}, qui en est le CLIENT (le destinataire). Extrais l'identité de l'ÉMETTEUR (le fournisseur, celui qui est payé) et les montants, tels qu'ils sont écrits, sans rien inventer : un champ texte absent vaut une chaîne vide, un montant absent vaut null.
+
+L'émetteur n'est JAMAIS l'une de nos sociétés, même si son nom, son adresse ou son SIRET sont imprimés en gros sur le document :
+${maison}
+Une note de droits d'auteur est émise par l'auteur, une personne physique (nom, adresse, numéro de sécurité sociale ou SIRET éventuel) : c'est lui l'émetteur, et notre société n'y figure que comme destinataire. Si la seule partie identifiable autre que nous est l'émetteur, prends-la. Si le document est en réalité émis PAR l'une de nos sociétés (reçu ou facture adressée à un élève ou un client), laisse le fournisseur vide et explique-le dans "avertissement".
 
 Catégories comptables possibles (recopie exactement l'une d'elles dans "categorie", ou "Autres") :
 ${categories.map((c) => `- ${c}`).join('\n')}`,
@@ -202,6 +227,13 @@ export async function enregistrerFactureDiverse(input: {
     }
   }
 
+  if (emetteurEstMaison(lu.fournisseur)) {
+    return {
+      ok: false,
+      error:
+        'Ce document est émis par notre propre société (reçu ou facture à un élève), pas par un fournisseur : il n’a pas été enregistré. Pour une note de droits d’auteur, l’auteur doit y figurer comme émetteur.',
+    }
+  }
   const nom = lu.fournisseur.nom?.trim()
   const ttc = lu.total_ttc ?? (lu.total_ht !== null ? round2(lu.total_ht + (lu.montant_tva ?? 0)) : null)
   if (!nom || ttc === null) {
