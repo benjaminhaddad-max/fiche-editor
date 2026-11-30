@@ -6,7 +6,8 @@ import { trouverOuCreerMembre, trouverOuCreerPrestataire } from '@/lib/personnes
 import { EMPLOYMENTS, isSalaried, type Employment } from '@/lib/types'
 import { templates } from '@/lib/email/templates'
 import { deliver, sendInvitation } from '@/lib/email/notify'
-import { cycleForDate, todayParis } from '@/lib/cycle'
+import { activeCycle, cycleForDate, todayParis } from '@/lib/cycle'
+import { moisEcheancierLigne, versementCeMois, type QuiEcheancier } from '@/lib/echeancier'
 import { requireRole } from '@/lib/auth'
 import { logAudit } from '@/lib/audit'
 import { notifyMissionRejected, notifyReadyToInvoice } from '@/lib/email/notify'
@@ -565,6 +566,53 @@ export async function basculerAbattement(formData: FormData): Promise<void> {
     payload: { avant: Number(m.abatement_rate ?? 0), apres: taux, brut },
   })
   revalidatePath('/validation')
+}
+
+/**
+ * Change le mois d'échéancier d'une prestation, depuis la validation
+ * (Nolwenn, 30/11/2026 : « envoyer à l'échéancier de décembre »).
+ *
+ * On garde le mois choisi dans la ligne même (bordereau_mois) : l'envoi des
+ * bordereaux et l'onglet Échéanciers le lisent, il n'y a pas d'autre endroit
+ * où le mois pourrait dire autre chose. Revenir au mois prévu par la règle
+ * efface le choix.
+ */
+export async function changerEcheancier(formData: FormData): Promise<void> {
+  const user = await requireRole('admin')
+  const id = String(formData.get('mission_id') ?? '')
+  const mois = String(formData.get('mois') ?? '')
+  if (!id || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mois)) return
+
+  const db = createServiceClient()
+  const ecole = await activeBrandId()
+  const { data: m } = await db
+    .from('inv_missions')
+    .select('id, start_date, status, bordereau_mois, invoice_id, statement_id, payroll_batch_id, provider:inv_providers(intervenant_type, tags, groupe:inv_echeancier_groupes(mois_sans_versement))')
+    .eq('id', id)
+    .eq('brand', ecole)
+    .maybeSingle()
+  // Déjà dans un bordereau, une facture ou la paie : son mois est fixé.
+  if (!m || m.invoice_id || m.statement_id || m.payroll_batch_id) return
+  if (!['submitted', 'manager_approved', 'approved'].includes(m.status)) return
+
+  const qui = m.provider as unknown as QuiEcheancier
+  const prevu = moisEcheancierLigne({ start_date: m.start_date }, qui, ecole, activeCycle(todayParis()).month)
+  // Un mois sans versement pour cette personne ne recevrait jamais la ligne :
+  // on ne l'accepte pas, et on ne remonte pas avant le mois prévu.
+  if (mois < prevu || !versementCeMois(mois, qui, ecole)) return
+  const nouveau = mois === prevu ? null : mois
+  if ((m.bordereau_mois ?? null) === nouveau) return
+
+  await db.from('inv_missions').update({ bordereau_mois: nouveau }).eq('id', id)
+  await logAudit(db, {
+    actorId: user.id,
+    entityType: 'mission',
+    entityId: id,
+    action: 'echeancier_change',
+    payload: { avant: m.bordereau_mois ?? null, apres: nouveau, prevu },
+  })
+  revalidatePath('/validation')
+  revalidatePath('/validation/bordereaux')
 }
 
 export interface TransfertResultat {

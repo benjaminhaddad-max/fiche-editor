@@ -189,6 +189,9 @@ export async function envoyerBordereaux(
     .eq('status', 'manager_approved')
     .lte('start_date', cycle.periodEnd)
     .is('invoice_id', null)
+    // Reportée à la main à un échéancier plus tard : elle reste dans la
+    // validation, où l'on voit encore son mois et où l'on peut le changer.
+    .or(`bordereau_mois.is.null,bordereau_mois.lte.${cycle.month}`)
   if (duGroupe) promotion = promotion.in('provider_id', duGroupe)
   const { data: promues } = await promotion.select('id')
 
@@ -199,7 +202,7 @@ export async function envoyerBordereaux(
   // ---- 2. Lignes à regrouper.
   const { data: lignes } = await db
     .from('inv_missions')
-    .select('id, provider_id, total_ht, provider:inv_providers(employment_type, tags, intervenant_type, groupe:inv_echeancier_groupes(mois_sans_versement))')
+    .select('id, provider_id, total_ht, bordereau_mois, provider:inv_providers(employment_type, tags, intervenant_type, groupe:inv_echeancier_groupes(mois_sans_versement))')
     .eq('brand', ecole)
     .eq('status', 'approved')
     .is('invoice_id', null)
@@ -215,10 +218,12 @@ export async function envoyerBordereaux(
     id: string
     provider_id: string
     total_ht: number
+    bordereau_mois: string | null
     provider: { employment_type: Employment; tags: string[] | null; intervenant_type: string | null; groupe: { mois_sans_versement: number[] } | null } | null
   }[]) {
     if (!dansLesGroupes(l.provider?.intervenant_type, opts.groupes)) continue
-    if (!versementCeMois(cycle.month, l.provider, ecole)) {
+    // Ou reportée à la main à un échéancier plus tard (page de validation).
+    if (!versementCeMois(cycle.month, l.provider, ecole) || (l.bordereau_mois && l.bordereau_mois > cycle.month)) {
       reportes.add(l.provider_id)
       continue
     }
@@ -383,6 +388,7 @@ export async function rattraperBordereaux(cycle: BillingCycle, today: string): P
     .is('statement_id', null)
     .is('payroll_batch_id', null)
     .lte('start_date', cycle.periodEnd)
+    .or(`bordereau_mois.is.null,bordereau_mois.lte.${cycle.month}`)
   if (!count) return null
   return envoyerBordereaux(cycle, null, { deadline: addDays(today, INVOICE_DAYS - 1) })
 }

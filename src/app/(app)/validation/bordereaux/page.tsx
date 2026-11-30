@@ -18,7 +18,7 @@ import { porterEcheance } from '@/app/(app)/missions/actions'
 import { echeancesProposees } from '@/lib/echeances'
 import { activeBrandId } from '@/lib/brand/actif'
 import { estAuteur, isSalaried } from '@/lib/types'
-import { moisDeVersement, versementCeMois } from '@/lib/echeancier'
+import { moisDeVersement, moisEcheancierLigne, versementCeMois } from '@/lib/echeancier'
 import { INTERVENANTS, INTERVENANT_LABEL, INTERVENANT_PLURIEL, SANS_TYPE, estIntervenant, type Intervenant } from '@/lib/intervenant'
 
 interface Ligne {
@@ -30,6 +30,7 @@ interface Ligne {
   total_ht: number
   status: string
   statement_id: string | null
+  bordereau_mois: string | null
   provider: { legal_name: string; employment_type: Employment; tags: string[] | null; intervenant_type: string | null; groupe: { mois_sans_versement: number[] } | null } | null
   category: { name: string } | null
   manager: { full_name: string } | null
@@ -55,7 +56,7 @@ export default async function BordereauxPage({
   const { data: lData } = await db
     .from('inv_missions')
     .select(
-      `id, provider_id, manager_id, detail, start_date, total_ht, status, statement_id,
+      `id, provider_id, manager_id, detail, start_date, total_ht, status, statement_id, bordereau_mois,
        provider:inv_providers(legal_name, employment_type, tags, intervenant_type, groupe:inv_echeancier_groupes(mois_sans_versement)),
        category:inv_categories(name),
        manager:inv_users!inv_missions_manager_id_fkey(full_name)`
@@ -80,7 +81,7 @@ export default async function BordereauxPage({
   const { data: lPrec } = await db
     .from('inv_missions')
     .select(
-      `id, provider_id, manager_id, detail, start_date, total_ht, status, statement_id,
+      `id, provider_id, manager_id, detail, start_date, total_ht, status, statement_id, bordereau_mois,
        provider:inv_providers(legal_name, employment_type, tags, intervenant_type, groupe:inv_echeancier_groupes(mois_sans_versement)),
        category:inv_categories(name),
        manager:inv_users!inv_missions_manager_id_fkey(full_name)`
@@ -94,9 +95,10 @@ export default async function BordereauxPage({
   const lignesAnterieures = (lPrec ?? []) as unknown as Ligne[]
 
   // Mois de règlement de chaque ligne = celui de l'échéancier de la personne
-  // (groupe, ou tuteurs/coachs Medibox), à partir du mois de la mission.
+  // (groupe, ou tuteurs/coachs Medibox), à partir du mois de la mission — ou
+  // du mois choisi à la main à la validation (« envoyer à décembre »).
   const suivMois = nextCycle(cycle).month
-  const reglement = (l: Ligne) => moisDeVersement(l.start_date.slice(0, 7), l.provider, ecole)
+  const reglement = (l: Ligne) => moisEcheancierLigne(l, l.provider, ecole)
   const lignes: Ligne[] = []
   const lignesSuivant: Ligne[] = []
   const lignesFutures: Ligne[] = []

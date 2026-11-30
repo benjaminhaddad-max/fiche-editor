@@ -4,10 +4,12 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getContractContext } from '@/lib/contract-context'
 import { activeBrandId } from '@/lib/brand/actif'
+import { activeCycle, todayParis } from '@/lib/cycle'
+import { moisDeVersementSuivants, moisEcheancierLigne, type QuiEcheancier } from '@/lib/echeancier'
 import { estAuteur, isSalaried, type Employment } from '@/lib/types'
 
 export const MISSION_WITH_RELATIONS = `
-  id, detail, formation, regularisation, regul_period, manager_id, start_date, end_date, pricing_type, quantity, unit_amount_ht,
+  id, provider_id, bordereau_mois, detail, formation, regularisation, regul_period, manager_id, start_date, end_date, pricing_type, quantity, unit_amount_ht,
   start_time, end_time, groupe, subject, modality, location,
   total_ht, abatement_rate, status, submitted_at, manager_approved_at, admin_approved_at,
   rejected_at, rejection_reason,
@@ -19,6 +21,8 @@ export const MISSION_WITH_RELATIONS = `
 
 interface RawMission {
   id: string
+  provider_id: string
+  bordereau_mois: string | null
   detail: string
   formation: string | null
   regularisation: boolean
@@ -52,6 +56,8 @@ interface RawMission {
 export function toReviewMission(row: RawMission): ReviewMission {
   return {
     id: row.id,
+    provider_id: row.provider_id,
+    bordereau_mois: row.bordereau_mois,
     detail: row.detail,
     formation: row.formation,
     regularisation: row.regularisation,
@@ -133,7 +139,7 @@ export async function getMissionsEgarees(managerId: string): Promise<ReviewMissi
     return []
   }
 
-  const rows = (data as unknown as RawMission[]).map(toReviewMission)
+  const rows = await avecEcheancier((data as unknown as RawMission[]).map(toReviewMission))
   const contexte = await getContractContext(rows.map((r) => r.id))
   return rows.map((r) => ({ ...r, contract: contexte.get(r.id) }))
 }
@@ -159,7 +165,39 @@ export async function getMissionsByStatus(
     return []
   }
 
-  const rows = (data as unknown as RawMission[]).map(toReviewMission)
+  const rows = await avecEcheancier((data as unknown as RawMission[]).map(toReviewMission))
   const contexte = await getContractContext(rows.map((r) => r.id))
   return rows.map((r) => ({ ...r, contract: contexte.get(r.id) }))
+}
+
+/**
+ * Le mois d'échéancier de chaque ligne, et les mois où on peut la reporter
+ * (Nolwenn, 30/11/2026). Même calcul que l'envoi des bordereaux et l'onglet
+ * Échéanciers : groupe de la fiche, règle tuteurs/coachs, choix fait à la main.
+ *
+ * Les fiches se lisent par le client de service : les groupes d'échéancier
+ * ne sont pas ouverts aux managers par les règles de la base, et sans eux le
+ * mois affiché serait faux.
+ */
+async function avecEcheancier(rows: ReviewMission[]): Promise<ReviewMission[]> {
+  const ids = [...new Set(rows.map((r) => r.provider_id).filter(Boolean))] as string[]
+  if (!ids.length) return rows
+  const db = createServiceClient()
+  const brand = await activeBrandId()
+  const { data } = await db
+    .from('inv_providers')
+    .select('id, intervenant_type, tags, groupe:inv_echeancier_groupes(mois_sans_versement)')
+    .in('id', ids)
+  const fiches = new Map(((data ?? []) as unknown as ({ id: string } & Exclude<QuiEcheancier, readonly string[] | null | undefined>)[]).map((f) => [f.id, f]))
+  const enCours = activeCycle(todayParis()).month
+  return rows.map((r) => {
+    const qui = (r.provider_id && fiches.get(r.provider_id)) || null
+    const prevu = moisEcheancierLigne({ start_date: r.start_date }, qui, brand, enCours)
+    return {
+      ...r,
+      echeancier: moisEcheancierLigne(r, qui, brand, enCours),
+      echeancier_prevu: prevu,
+      echeancier_choix: moisDeVersementSuivants(prevu, qui, brand),
+    }
+  })
 }

@@ -211,7 +211,7 @@ export default async function ValidationPage({
         {awaitingAdmin.length === 0 ? (
           <EmptyState title={cherche ? `Rien de validé pour « ${cherche} »` : 'Rien de validé en attente du bordereau'} />
         ) : (
-          <ValidationTable missions={awaitingAdmin} showManager managers={managers} moi={user.id} />
+          <ValidationTable missions={awaitingAdmin} showManager managers={managers} moi={user.id} echeancierModifiable />
         )}
       </section>
 
@@ -228,7 +228,7 @@ export default async function ValidationPage({
         {awaitingManager.length === 0 ? (
           <EmptyState title={cherche ? `Rien en attente côté manager pour « ${cherche} »` : 'Aucune prestation en attente côté manager'} />
         ) : (
-          <ValidationTable missions={awaitingManager} showManager managers={managers} moi={user.id} />
+          <ValidationTable missions={awaitingManager} showManager managers={managers} moi={user.id} echeancierModifiable />
         )}
       </section>
     </>

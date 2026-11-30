@@ -110,3 +110,46 @@ export function moisDeVersement(
   }
   return cycleMonth
 }
+
+/**
+ * Le mois d'échéancier ('YYYY-MM') d'une ligne : celui du bordereau qui la
+ * réglera. On part du mois de la prestation, ou du mois choisi à la main à
+ * la validation s'il est plus tard (« envoyer à l'échéancier de décembre »),
+ * puis on saute les mois sans versement de la personne.
+ *
+ * Une seule fonction pour la page de validation, l'onglet Échéanciers et
+ * l'envoi des bordereaux : sinon l'une dirait décembre et l'autre novembre.
+ */
+export function moisEcheancierLigne(
+  ligne: { start_date: string; bordereau_mois?: string | null },
+  qui: QuiEcheancier,
+  brand: string | null | undefined,
+  /** Le bordereau en cours : une ligne en retard part dans celui-là, pas dans un mois déjà envoyé. */
+  auPlusTot?: string
+): string {
+  const depart = [ligne.start_date.slice(0, 7), ligne.bordereau_mois ?? '', auPlusTot ?? ''].reduce((a, b) =>
+    b > a ? b : a
+  )
+  return moisDeVersement(depart, qui, brand)
+}
+
+/** Les prochains mois où cette personne est payée, à partir de `depuis` : les choix possibles. */
+export function moisDeVersementSuivants(
+  depuis: string,
+  qui: QuiEcheancier,
+  brand: string | null | undefined,
+  combien = 6
+): string[] {
+  const out: string[] = []
+  let [an, mois] = depuis.split('-').map(Number)
+  for (let i = 0; i < 24 && out.length < combien; i++) {
+    const m = `${an}-${String(mois).padStart(2, '0')}`
+    if (versementCeMois(m, qui, brand)) out.push(m)
+    mois++
+    if (mois > 12) {
+      mois = 1
+      an++
+    }
+  }
+  return out
+}

@@ -6,6 +6,7 @@ import { clsx } from 'clsx'
 import {
   approveMission,
   basculerAbattement,
+  changerEcheancier,
   corrigerMission,
   reattribuerMissions,
   rejectMission,
@@ -24,6 +25,14 @@ import type { ContractContext } from '@/lib/contract-context'
 
 export interface ReviewMission {
   id: string
+  provider_id?: string | null
+  /** Mois d'échéancier choisi à la main (« envoyer à décembre »), sinon vide. */
+  bordereau_mois?: string | null
+  /** Mois du bordereau qui réglera la ligne, et celui que la règle prévoyait. */
+  echeancier?: string
+  echeancier_prevu?: string
+  /** Les mois où on peut l'envoyer : ceux où cette personne est payée. */
+  echeancier_choix?: string[]
   detail: string
   formation: string | null
   regularisation: boolean
@@ -109,6 +118,7 @@ export function ValidationTable({
   managers = [],
   moi,
   sansValidation = false,
+  echeancierModifiable = false,
 }: {
   missions: ReviewMission[]
   showManager?: boolean
@@ -116,6 +126,8 @@ export function ValidationTable({
   managers?: { id: string; full_name: string }[]
   /** Qui regarde : on ne se propose pas à soi-même comme destinataire. */
   moi?: string
+  /** L'administration peut changer le mois d'échéancier d'une ligne ; un manager le voit. */
+  echeancierModifiable?: boolean
   /**
    * Lignes déjà validées : on vient les corriger, pas les valider à nouveau.
    *
@@ -330,7 +342,7 @@ export function ValidationTable({
             <col className="w-8" />
             <col className="w-44" />
             <col />
-            <col className="w-28" />
+            <col className="w-32" />
             {showManager && <col className="w-32" />}
             <col className="w-24" />
             <col className="w-36" />
@@ -411,6 +423,12 @@ export function ValidationTable({
                   title={formatPeriod(m.start_date, m.end_date)}
                 >
                   {periodeCourte(m.start_date, m.end_date)}
+                  {/* Le mois du bordereau qui la réglera — le même que dans
+                      l'onglet Échéanciers. Nolwenn voulait le vérifier avant
+                      de valider et pouvoir dire « plutôt décembre ». */}
+                  {m.echeancier && (
+                    <EcheancierLigne m={m} modifiable={echeancierModifiable} />
+                  )}
                 </td>
                 {showManager && (
                   <td className="truncate px-3 py-2 text-xs text-navy/70" title={m.manager_name}>
@@ -690,6 +708,57 @@ function BoutonDetail({
       {icone}
       {children}
     </button>
+  )
+}
+
+const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+function libelleMois(m: string): string {
+  const [a, n] = m.split('-').map(Number)
+  return `${MOIS_COURTS[n - 1]} ${a}`
+}
+
+/**
+ * Le mois d'échéancier d'une ligne, sous sa période.
+ *
+ * Pour l'administration, c'est un choix : les mois où la personne est payée,
+ * à partir de celui que prévoit la règle. Le choix part tout de suite, il
+ * n'y a rien d'autre à enregistrer sur la ligne.
+ */
+function EcheancierLigne({ m, modifiable }: { m: ReviewMission; modifiable: boolean }) {
+  const reporte = Boolean(m.echeancier_prevu && m.echeancier !== m.echeancier_prevu)
+  const titre = reporte
+    ? `Reportée à la main à l’échéancier de ${libelleMois(m.echeancier!)} (prévu : ${libelleMois(m.echeancier_prevu!)})`
+    : `Partira dans le bordereau de ${libelleMois(m.echeancier!)}`
+  if (!modifiable || !m.echeancier_choix?.length) {
+    return (
+      <span className={clsx('mt-0.5 block truncate text-[11px]', reporte ? 'font-medium text-amber-700' : 'text-muted')} title={titre}>
+        Échéancier : {libelleMois(m.echeancier!)}
+      </span>
+    )
+  }
+  const choix = m.echeancier_choix.includes(m.echeancier!) ? m.echeancier_choix : [m.echeancier!, ...m.echeancier_choix]
+  return (
+    <form action={changerEcheancier} className="mt-0.5" title={titre}>
+      <input type="hidden" name="mission_id" value={m.id} />
+      <select
+        name="mois"
+        defaultValue={m.echeancier}
+        key={m.echeancier}
+        onChange={(e) => e.currentTarget.form?.requestSubmit()}
+        aria-label="Mois d’échéancier"
+        className={clsx(
+          'w-full cursor-pointer rounded border bg-white px-1 py-0.5 text-[11px]',
+          reporte ? 'border-amber-300 font-medium text-amber-800' : 'border-line text-navy/70'
+        )}
+      >
+        {choix.map((c) => (
+          <option key={c} value={c}>
+            Éch. {libelleMois(c)}
+            {c === m.echeancier_prevu ? '' : ' (reportée)'}
+          </option>
+        ))}
+      </select>
+    </form>
   )
 }
 
