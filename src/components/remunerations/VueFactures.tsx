@@ -15,6 +15,7 @@ import { facturesBloquees } from '@/lib/invoice/bloquees'
 import { FacturesBloquees } from '@/components/validation/FacturesBloquees'
 import { getManagers } from '@/lib/queries'
 import { createServerSupabase } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { estAuteur, type AiCheck, type Employment, type InvoiceStatus, type PennylaneStatus } from '@/lib/types'
 import { activeBrand, activeBrandScope, activeBrandId } from '@/lib/brand/actif'
 
@@ -139,6 +140,13 @@ export async function VueFactures({ onglet }: { onglet?: string }) {
 
   // Arrivées par email sans qu'on sache de qui : elles attendent un manager.
   const brutes = (data ?? []) as unknown as Row[]
+  // Ou à un groupe d'échéancier (les preneurs de notes, sans compte).
+  const { data: grp } = await createServiceClient()
+    .from('inv_echeancier_groupes')
+    .select('id, name')
+    .eq('brand', await activeBrandId())
+    .order('name')
+  const groupes = (grp ?? []) as { id: string; name: string }[]
   const aRattacher = brutes
     .filter((r) => r.channel === 'email' && !r.inbound_match && r.status === 'sent')
     .map((r) => ({
@@ -255,7 +263,7 @@ export async function VueFactures({ onglet }: { onglet?: string }) {
         ))}
       </div>
 
-      <ARattacher factures={aRattacher} managers={managers} />
+      <ARattacher factures={aRattacher} managers={managers} groupes={groupes} />
 
       {courant === 'diverses' && (
         <>

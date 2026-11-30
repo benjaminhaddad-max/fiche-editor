@@ -5,7 +5,7 @@ import { requireRole } from '@/lib/auth'
 import { logAudit } from '@/lib/audit'
 import { deliver } from '@/lib/email/notify'
 import { templates } from '@/lib/email/templates'
-import { activeBrand } from '@/lib/brand/actif'
+import { activeBrand, activeBrandId } from '@/lib/brand/actif'
 import { rafraichirPaiements, syncInvoiceToPennylane } from '@/lib/invoice/pennylane'
 import { isPennylaneConfigured, setSupplierInvoicePaymentStatus } from '@/lib/pennylane/client'
 import { enregistrerFactureDiverse } from '@/lib/invoice/misc'
@@ -306,6 +306,44 @@ export async function rattacherExpediteur(fd: FormData): Promise<void> {
   if (!id || !managerId) return
 
   const db = createServiceClient()
+
+  // Rattachement à un groupe d'échéancier (preneurs de notes sans compte) :
+  // le fournisseur rejoint le groupe, ses prochaines factures y arrivent seules.
+  if (managerId.startsWith('groupe:')) {
+    const groupeId = managerId.slice('groupe:'.length)
+    const { data: groupe } = await db
+      .from('inv_echeancier_groupes')
+      .select('id, name')
+      .eq('id', groupeId)
+      .eq('brand', await activeBrandId())
+      .maybeSingle()
+    if (!groupe) return
+    const now = new Date().toISOString()
+    const { data: facture } = await db
+      .from('inv_invoices')
+      .update({ submitted_by: user.id, validated_by: user.id, validated_at: now, status: 'validated', inbound_match: 'groupe' })
+      .eq('id', id)
+      .is('submitted_by', null)
+      .select('id, provider_id, inbound_from')
+      .maybeSingle()
+    if (!facture) return
+    await db
+      .from('inv_providers')
+      .update({ echeancier_groupe_id: groupe.id })
+      .eq('id', facture.provider_id)
+      .eq('brand', await activeBrandId())
+    await logAudit(null, {
+      actorId: user.id,
+      entityType: 'invoice',
+      entityId: id,
+      action: 'facture_rattachee',
+      payload: { groupe: groupe.name, expediteur: facture.inbound_from },
+    })
+    revalidatePath('/remunerations')
+    revalidatePath('/admin/echeanciers')
+    return
+  }
+
   const { data: encadrant } = await db
     .from('inv_users')
     .select('id')

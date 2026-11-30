@@ -3,12 +3,12 @@ import { requireRole } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { activeBrandId } from '@/lib/brand/actif'
 import Link from 'next/link'
-import { enregistrerGroupeEcheancier, supprimerGroupeEcheancier, creerLissage, arreterLissage } from '../actions'
+import { enregistrerGroupeEcheancier, supprimerGroupeEcheancier, viderGroupeEcheancier, creerLissage, arreterLissage } from '../actions'
 
 const MOIS = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.']
 
 type Groupe = { id: string; name: string; mois_sans_versement: number[] }
-type Fiche = { id: string; legal_name: string; echeancier_groupe_id: string | null }
+type Fiche = { id: string; legal_name: string; echeancier_groupe_id: string | null; user_id: string | null }
 /** Bons de mission déposés ce mois-ci, par prestataire. */
 type Depots = Map<string, number>
 
@@ -48,6 +48,7 @@ function FormGroupe({ groupe, fiches, groupes, depots }: { groupe: Groupe | null
               <label key={f.id} className="flex cursor-pointer items-center gap-2 text-xs text-navy">
                 <input type="checkbox" name="provider_id" value={f.id} defaultChecked={!!groupe && f.echeancier_groupe_id === groupe.id} />
                 <span>{f.legal_name}</span>
+                {!f.user_id && <span className="text-[10px] text-muted">sans compte</span>}
                 {depots.get(f.id) ? (
                   <span className="rounded-full bg-gold/15 px-1.5 text-[10px] font-medium text-gold-dark">
                     {depots.get(f.id)} bon{(depots.get(f.id) ?? 0) > 1 ? 's' : ''} déposé{(depots.get(f.id) ?? 0) > 1 ? 's' : ''}
@@ -73,7 +74,7 @@ export default async function EcheanciersPage({ searchParams }: { searchParams: 
   const ecole = await activeBrandId()
   const [{ data: g }, { data: f }] = await Promise.all([
     db.from('inv_echeancier_groupes').select('id, name, mois_sans_versement').eq('brand', ecole).order('name'),
-    db.from('inv_providers').select('id, legal_name, echeancier_groupe_id').eq('brand', ecole).order('legal_name'),
+    db.from('inv_providers').select('id, legal_name, echeancier_groupe_id, user_id').eq('brand', ecole).order('legal_name'),
   ])
   const { data: pl } = await db
     .from('inv_lissages')
@@ -130,12 +131,24 @@ export default async function EcheanciersPage({ searchParams }: { searchParams: 
                   ? `sans versement : ${gr.mois_sans_versement.map((m) => MOIS[m - 1]).join(', ')}`
                   : 'payé tous les mois'}
               </p>
+              <div className="flex shrink-0 items-center gap-4">
+              <form action={viderGroupeEcheancier}>
+                <input type="hidden" name="id" value={gr.id} />
+                <button
+                  type="submit"
+                  className="cursor-pointer text-xs text-navy underline"
+                  title="Garde le groupe et son calendrier, décoche tous ses membres (ex. nouveaux preneurs de notes au S2)"
+                >
+                  Vider la liste (nouveau semestre)
+                </button>
+              </form>
               <form action={supprimerGroupeEcheancier}>
                 <input type="hidden" name="id" value={gr.id} />
                 <button type="submit" className="cursor-pointer text-xs text-red-600 underline" title="Les membres reviennent à l’échéancier par défaut">
                   Supprimer le groupe
                 </button>
               </form>
+              </div>
             </div>
             <FormGroupe groupe={gr} fiches={visibles} groupes={groupes} depots={depots} />
           </Card>

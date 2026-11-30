@@ -177,7 +177,7 @@ export async function enregistrerFactureDiverse(input: {
   /** Adresse qui a envoyé le message, quand la facture vient de la boîte. */
   inboundFrom?: string | null
   /** Comment le manager a été retrouvé. Vide = facture encore à rattacher. */
-  inboundMatch?: 'adresse' | 'ia' | 'manuel' | null
+  inboundMatch?: 'adresse' | 'ia' | 'manuel' | 'groupe' | null
   categoryId?: string | null
 }): Promise<FactureDiverseResultat> {
   const db = createServiceClient()
@@ -215,19 +215,26 @@ export async function enregistrerFactureDiverse(input: {
   const siret = (lu.fournisseur.siret ?? '').replace(/\D/g, '') || null
   const { data: fiches } = await db
     .from('inv_providers')
-    .select('id, legal_name, siret, contact_email, user:inv_users!inv_providers_user_id_fkey(email)')
+    .select('id, legal_name, siret, contact_email, echeancier_groupe_id, user:inv_users!inv_providers_user_id_fkey(email)')
     .eq('brand', (await activeBrandId()))
   const liste = (fiches ?? []) as unknown as {
     id: string
     legal_name: string
     siret: string | null
     contact_email: string | null
+    echeancier_groupe_id: string | null
     user: { email: string } | null
   }[]
   const email = lu.fournisseur.email?.toLowerCase() ?? null
+  // L'adresse d'envoi compte aussi : un preneur de notes sans compte écrit
+  // depuis sa boîte, qui n'est pas forcément celle imprimée sur sa facture.
+  const envoi = input.inboundFrom?.toLowerCase().trim() || null
+  const memeAdresse = (f: (typeof liste)[number], a: string) =>
+    f.contact_email?.toLowerCase() === a || f.user?.email?.toLowerCase() === a
   let fiche =
     (siret && liste.find((f) => (f.siret ?? '').replace(/\D/g, '') === siret)) ||
-    (email && liste.find((f) => f.contact_email?.toLowerCase() === email || f.user?.email?.toLowerCase() === email)) ||
+    (email && liste.find((f) => memeAdresse(f, email))) ||
+    (envoi && liste.find((f) => memeAdresse(f, envoi))) ||
     liste.find((f) => norm(f.legal_name) === norm(nom)) ||
     null
 
@@ -244,7 +251,7 @@ export async function enregistrerFactureDiverse(input: {
         address_line1: lu.fournisseur.adresse,
         postal_code: lu.fournisseur.code_postal,
         city: lu.fournisseur.ville,
-        contact_email: email,
+        contact_email: email ?? envoi,
         iban: lu.fournisseur.iban?.replace(/\s+/g, '') ?? null,
         vat_regime: taux > 0 ? 'normal' : 'franchise',
         vat_rate: taux,
@@ -253,7 +260,7 @@ export async function enregistrerFactureDiverse(input: {
         onboarding_complete: true,
         notes: 'Fournisseur créé automatiquement depuis une facture diverse — pas de compte Diploma Invoice.',
       })
-      .select('id, legal_name, siret, contact_email')
+      .select('id, legal_name, siret, contact_email, echeancier_groupe_id')
       .single()
     if (error || !nouvelle) return { ok: false, error: `Création du fournisseur impossible : ${error?.message}` }
     fiche = { ...nouvelle, user: null }
@@ -317,7 +324,10 @@ export async function enregistrerFactureDiverse(input: {
       channel: input.channel,
       email_message_id: input.emailMessageId ?? null,
       inbound_from: input.inboundFrom ?? null,
-      inbound_match: input.inboundMatch ?? null,
+      // Expéditeur inconnu, mais fournisseur membre d'un groupe d'échéancier
+      // (les preneurs de notes, sans compte) : la facture est reconnue par
+      // son groupe et rejoint les factures reçues, sans passer par « À rattacher ».
+      inbound_match: input.inboundMatch ?? (input.channel === 'email' && fiche.echeancier_groupe_id ? 'groupe' : null),
       ai_check: {
         checked_at: now,
         expected_ht: null,

@@ -832,6 +832,37 @@ export async function enregistrerGroupeEcheancier(fd: FormData): Promise<void> {
   revalidatePath('/validation/bordereaux')
 }
 
+/**
+ * Nouveau semestre : le groupe garde son nom et son calendrier, mais sa liste
+ * repart de zéro (les preneurs de notes changent du S1 au S2). Les fiches
+ * restent ; on recoche ceux qui reviennent, les nouveaux s'ajoutent en
+ * rattachant leur première facture au groupe.
+ */
+export async function viderGroupeEcheancier(fd: FormData): Promise<void> {
+  const user = await requireRole('admin')
+  const id = String(fd.get('id') ?? '')
+  if (!id) return
+  const db = createServiceClient()
+  const ecole = await activeBrandId()
+  const { data: groupe } = await db.from('inv_echeancier_groupes').select('id, name').eq('id', id).eq('brand', ecole).maybeSingle()
+  if (!groupe) return
+  const { data: sortis } = await db
+    .from('inv_providers')
+    .update({ echeancier_groupe_id: null })
+    .eq('echeancier_groupe_id', id)
+    .eq('brand', ecole)
+    .select('id')
+  await logAudit(null, {
+    actorId: user.id,
+    entityType: 'user',
+    entityId: id,
+    action: 'groupe_echeancier_vide',
+    payload: { name: groupe.name, membres_retires: (sortis ?? []).length },
+  })
+  revalidatePath('/admin/echeanciers')
+  revalidatePath('/validation/bordereaux')
+}
+
 /** Supprime le groupe : ses membres retrouvent l'échéancier par défaut. */
 export async function supprimerGroupeEcheancier(fd: FormData): Promise<void> {
   const user = await requireRole('admin')

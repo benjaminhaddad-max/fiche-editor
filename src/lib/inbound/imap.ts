@@ -3,6 +3,7 @@ import { simpleParser } from 'mailparser'
 import { traiterCourriel } from '@/lib/inbound/traiter'
 import { identifiantsDepot, servedBrandIds, type BrandId } from '@/lib/brand'
 import { sousMarque } from '@/lib/brand/actif'
+import { createServiceClient } from '@/lib/supabase/service'
 
 export interface Bilan {
   lus: number
@@ -72,13 +73,22 @@ export async function releverBoite(max = 10): Promise<Bilan & { boites: Record<s
   return { ...total, boites }
 }
 
+/** Combien de jours en arrière la relève reprend les messages non notés. */
+const FENETRE_JOURS = 7
+
 /**
- * Relève une boîte depotfactures@ (Gmail, IMAP) : chaque message non lu est
- * traité puis marqué comme lu. Un message qui échoue reste non lu et sera
- * repris au passage suivant.
+ * Relève une boîte depotfactures@ (Gmail, IMAP).
+ *
+ * Le drapeau « lu » ne dit pas si un message a été traité : il suffit que
+ * quelqu'un ouvre la boîte dans Gmail pour qu'un message soit lu sans
+ * qu'aucune facture n'ait été créée. Chaque message traité est donc noté
+ * dans inv_depot_messages, et la relève reprend tout ce qui est arrivé ces
+ * derniers jours sans y figurer, lu ou non. Un message qui échoue n'est pas
+ * noté et sera repris au passage suivant.
  */
 async function releverUneBoite(boite: Boite, max: number): Promise<Bilan> {
   const bilan = vide()
+  const db = createServiceClient()
   const client = new ImapFlow({
     host: 'imap.gmail.com',
     port: 993,
@@ -89,8 +99,26 @@ async function releverUneBoite(boite: Boite, max: number): Promise<Bilan> {
   await client.connect()
   const verrou = await client.getMailboxLock('INBOX')
   try {
-    const uids = ((await client.search({ seen: false }, { uid: true })) || []).slice(0, max)
-    for (const uid of uids) {
+    const depuis = new Date(Date.now() - FENETRE_JOURS * 86_400_000)
+    const recents = (await client.search({ since: depuis }, { uid: true })) || []
+    const validite = client.mailbox ? String(client.mailbox.uidValidity) : '0'
+    const candidats: { uid: number; cle: string }[] = []
+    if (recents.length) {
+      for await (const m of client.fetch(recents.join(','), { envelope: true }, { uid: true })) {
+        candidats.push({ uid: m.uid, cle: m.envelope?.messageId || `uid:${validite}:${m.uid}` })
+      }
+    }
+    const { data: notes } = candidats.length
+      ? await db
+          .from('inv_depot_messages')
+          .select('message_key')
+          .eq('boite', boite.user.toLowerCase())
+          .in('message_key', candidats.map((c) => c.cle))
+      : { data: [] as { message_key: string }[] }
+    const dejaTraites = new Set((notes ?? []).map((n) => n.message_key))
+    const aTraiter = candidats.filter((c) => !dejaTraites.has(c.cle)).slice(0, max)
+
+    for (const { uid, cle } of aTraiter) {
       bilan.lus++
       try {
         const msg = await client.fetchOne(String(uid), { source: true }, { uid: true })
@@ -102,8 +130,8 @@ async function releverUneBoite(boite: Boite, max: number): Promise<Bilan> {
         ]
           .map((a) => a.address)
           .filter((a): a is string => Boolean(a))
-        for (const cle of ['x-original-from', 'x-original-sender']) {
-          const v = mail.headers.get(cle)
+        for (const entete of ['x-original-from', 'x-original-sender']) {
+          const v = mail.headers.get(entete)
           const texte = typeof v === 'string' ? v : JSON.stringify(v ?? '')
           adresses.push(...(texte.match(/[\w.+-]+@[\w.-]+/g) ?? []))
         }
@@ -121,6 +149,9 @@ async function releverUneBoite(boite: Boite, max: number): Promise<Bilan> {
         })
         if (issue === 'ignore') bilan.ignores++
         else bilan.traites++
+        await db
+          .from('inv_depot_messages')
+          .upsert({ boite: boite.user.toLowerCase(), message_key: cle, brand: boite.brand }, { onConflict: 'boite,message_key' })
         await client.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true })
       } catch (err) {
         bilan.erreurs++

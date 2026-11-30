@@ -22,9 +22,12 @@ export interface FactureARattacher {
 export function ARattacher({
   factures,
   managers,
+  groupes = [],
 }: {
   factures: FactureARattacher[]
   managers: { id: string; full_name: string }[]
+  /** Groupes d'échéancier : y rattacher une facture y range aussi son fournisseur. */
+  groupes?: { id: string; name: string }[]
 }) {
   if (factures.length === 0) return null
 
@@ -39,7 +42,8 @@ export function ARattacher({
       </div>
       <p className="px-5 pt-3 text-xs text-navy/70">
         Personne dans l’équipe n’a cette adresse, et le rapprochement automatique n’a rien donné de sûr. Désignez le
-        manager concerné : la facture rejoindra alors les factures validées.
+        manager concerné, ou le groupe (ex. preneurs de notes) : la facture rejoindra alors les factures validées. Un
+        fournisseur rattaché à un groupe y reste : ses prochaines factures y arriveront toutes seules.
       </p>
       <ul className="divide-y divide-gold/25 px-5 py-3">
         {factures.map((f) => (
@@ -59,11 +63,30 @@ export function ARattacher({
                 <option value="" disabled>
                   Rattacher à…
                 </option>
-                {managers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.full_name}
-                  </option>
-                ))}
+                {groupes.length > 0 ? (
+                  <>
+                    <optgroup label="Groupe">
+                      {groupes.map((g) => (
+                        <option key={g.id} value={`groupe:${g.id}`}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Manager">
+                      {managers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.full_name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  managers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.full_name}
+                    </option>
+                  ))
+                )}
               </select>
               <SubmitButton size="sm" pendingLabel="…">
                 Rattacher
