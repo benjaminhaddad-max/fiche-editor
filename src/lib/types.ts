@@ -346,6 +346,8 @@ export interface Invoice {
   pdf_path: string | null
   /** Modèle de précompte figé à la création du PDF (notes d'auteur). */
   da_model?: string | null
+  /** Net à verser fixé sur la note, à la place du calcul du modèle DA. */
+  net_convenu?: number | null
   pdf_source: InvoiceSource
   uploaded_filename: string | null
   uploaded_at: string | null

@@ -10,7 +10,7 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 import { actualiserPaiements } from '@/app/(app)/admin/factures/actions'
 import { money } from '@/lib/format'
 import { chercherDoublons } from '@/lib/invoice/doublons'
-import { modeleDeLaNote, netAuteur, type ProfilDA } from '@/lib/invoice/net-auteur'
+import { avecNetConvenu, modeleDeLaNote, netAuteur, type ProfilDA } from '@/lib/invoice/net-auteur'
 import { facturesBloquees } from '@/lib/invoice/bloquees'
 import { FacturesBloquees } from '@/components/validation/FacturesBloquees'
 import { getManagers } from '@/lib/queries'
@@ -31,6 +31,7 @@ interface Row {
   pennylane_error: string | null
   pdf_source: string
   da_model: string | null
+  net_convenu: number | null
   pdf_path: string | null
   channel: string | null
   inbound_from: string | null
@@ -85,7 +86,7 @@ export async function VueFactures({ onglet }: { onglet?: string }) {
     supabase
       .from('inv_invoices')
       .select(
-        `id, number, status, kind, issue_date, subtotal_ht, da_model, pdf_path, total_ttc, pennylane_status, pennylane_error,
+        `id, number, status, kind, issue_date, subtotal_ht, da_model, net_convenu, pdf_path, total_ttc, pennylane_status, pennylane_error,
          pdf_source, channel, inbound_from, inbound_match, ai_check, ecart_valide_at,
          provider:inv_providers(legal_name, user_id, employment_type, da_model, tax_residence_country, a1_number, a1_start, a1_end),
          apporteur:inv_users!inv_invoices_submitted_by_fkey(full_name),
@@ -109,13 +110,13 @@ export async function VueFactures({ onglet }: { onglet?: string }) {
     sansCompte: !r.provider?.user_id,
     apportePar: r.apporteur?.full_name ?? null,
     auteur: estAuteur(r.provider?.employment_type)
-      ? netAuteur([
+      ? avecNetConvenu(r.net_convenu, netAuteur([
           ...(r.lignes ?? []),
           // Une régularisation ajoutée par l'administration est en brut.
           ...(r.lignesFacture ?? [])
             .filter((l) => !l.mission_id)
             .map((l) => ({ total_ht: Number(l.total_ht), pay_basis: 'brut' })),
-        ], modeleDeLaNote(r, r.provider).modele)
+        ], modeleDeLaNote(r, r.provider).modele))
       : null,
   }))
 

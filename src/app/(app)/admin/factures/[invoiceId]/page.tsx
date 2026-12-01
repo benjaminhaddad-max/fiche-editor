@@ -223,16 +223,27 @@ export default async function AdminInvoicePage({
           {calculDA && (
             <div className="mt-3 rounded-md bg-cream-muted px-3 py-2 text-xs text-navy/80">
               <p>
-                Calcul DA (modèle {modeleDA}), sur {money(calculDA.brutTotal)} brut :
+                {invoice.net_convenu != null ? 'Note en net convenu' : `Calcul DA (modèle ${modeleDA})`}, sur{' '}
+                {money(calculDA.brutTotal)} brut :
               </p>
               <ul className="mt-1 space-y-0.5">
-                {calculDA.precompte.map((l) => (
+                {invoice.net_convenu != null && (
+                  <li>Retenue convenue : − {money(Number(invoice.subtotal_ht) - Number(invoice.net_convenu))}</li>
+                )}
+                {invoice.net_convenu == null && calculDA.precompte.map((l) => (
                   <li key={l.libelle}>
                     {l.libelle} : − {money(l.montant)}
                   </li>
                 ))}
               </ul>
-              <p className="mt-1 font-semibold">Net à verser à l’auteur : {money(calculDA.net)}</p>
+              {invoice.net_convenu != null ? (
+                <p className="mt-1 font-semibold">
+                  Net convenu, à verser à l’auteur : {money(invoice.net_convenu)} (fixé sur la note, le calcul du modèle
+                  ne s’applique pas)
+                </p>
+              ) : (
+                <p className="mt-1 font-semibold">Net à verser à l’auteur : {money(calculDA.net)}</p>
+              )}
               <p className="mt-1 text-muted">
                 Contribution diffuseur à la charge de la société : {money(calculDA.contributionDiffuseur)}. À comparer au net
                 inscrit sur la note.

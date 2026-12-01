@@ -232,6 +232,14 @@ export function netAuteur(
   }
 }
 
+/**
+ * Une note dont le net a été fixé à la main (`inv_invoices.net_convenu`) :
+ * le net affiché est celui-là, pas celui du précompte du modèle.
+ */
+export function avecNetConvenu(netConvenu: number | string | null | undefined, calcul: NetAuteur): NetAuteur {
+  return netConvenu == null ? calcul : { ...calcul, net: Number(netConvenu) }
+}
+
 /** Ce que la fiche de l'auteur dit de son modèle et de son justificatif A1. */
 export interface ProfilDA {
   da_model?: string | null
