@@ -7,6 +7,7 @@ import { VueFactures } from '@/components/remunerations/VueFactures'
 import { VueDepenses } from '@/components/remunerations/VueDepenses'
 import { VuePaie } from '@/components/remunerations/VuePaie'
 import { MiscInvoiceUpload } from '@/components/admin/MiscInvoiceUpload'
+import { ModelesFactures } from '@/components/remunerations/ModelesFactures'
 import { Card } from '@/components/ui/Page'
 import { requireRole } from '@/lib/auth'
 import { nombreSansDeclaration } from '@/lib/manquants'
@@ -78,9 +79,15 @@ export default async function RemunerationsPage({
       )}
 
       {courant === 'mois' && <VueMois cycle={cycle} />}
-      {courant === 'factures' && <VueFactures onglet={onglet} />}
+      {courant === 'factures' && (
+        <>
+          <ModelesFactures />
+          <VueFactures onglet={onglet} />
+        </>
+      )}
       {courant === 'paie' && <VuePaie cycle={cycle} etape={etape} role={user.role} userId={user.id} />}
       {courant === 'depenses' && marque.comptabilite && <VueDepenses cycle={cycle} />}
+      {courant === 'deposer' && <ModelesFactures />}
       {courant === 'deposer' && (
         <Card className="p-5">
           <MiscInvoiceUpload categories={cats ?? []} inboundAddress={marque.inboundEmail} />
