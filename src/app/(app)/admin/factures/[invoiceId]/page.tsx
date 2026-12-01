@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, Download, RefreshCw } from 'lucide-react'
+import { certificatPossible } from '@/lib/invoice/certificat-precompte'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Page'
 import { SubmitButton } from '@/components/ui/SubmitButton'
@@ -13,7 +14,8 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import type { Invoice, InvoiceLine } from '@/lib/types'
 import { markInvoicePaid, pushToPennylane } from '@/app/(app)/factures/actions'
 import { ajouterRegularisation, regenererPdf } from '@/app/(app)/admin/factures/correction-actions'
-import { definirRegimeFacture, validerEcart } from '@/app/(app)/admin/factures/actions'
+import { validerEcart } from '@/app/(app)/admin/factures/actions'
+import { RegimeForm } from './RegimeForm'
 import { netAuteur, tauxAffiche, type ModeleDA } from '@/lib/invoice/net-auteur'
 import { aUnEcart, aVerifier } from '@/lib/invoice/ecart'
 import { Input } from '@/components/ui/Field'
@@ -84,6 +86,14 @@ export default async function AdminInvoicePage({
             PDF
           </Button>
         </a>
+        {auteur && certificatPossible(invoice.paid_at) && (
+          <a href={`/api/factures/${invoice.id}/certificat`} target="_blank" rel="noreferrer">
+            <Button variant="secondary">
+              <Download size={16} />
+              Certification de précompte
+            </Button>
+          </a>
+        )}
 
         {compta && (
           <form action={pushToPennylane}>
@@ -198,27 +208,15 @@ export default async function AdminInvoicePage({
             Le choix s’applique à la fiche de {provider?.legal_name ?? 'ce fournisseur'} : ses prochaines factures suivent.
           </p>
           {invoice.status !== 'paid' && (
-            <form action={definirRegimeFacture} className="mt-3 flex flex-wrap items-end gap-3">
-              <input type="hidden" name="invoice_id" value={invoice.id} />
-              <label className="text-xs text-muted">
-                Régime
-                <select name="regime" defaultValue={auteur ? 'da' : 'ae'} className="field mt-1 block">
-                  <option value="ae">AE (auto-entrepreneur)</option>
-                  <option value="da">DA (droits d’auteur)</option>
-                </select>
-              </label>
-              <label className="text-xs text-muted">
-                Modèle DA
-                <select name="da_model" defaultValue={String(modeleDA)} className="field mt-1 block">
-                  <option value="2">Modèle 2 ({tauxAffiche(2)})</option>
-                  <option value="3">Modèle 3 ({tauxAffiche(3)})</option>
-                  <option value="4">Modèle 4 ({tauxAffiche(4)})</option>
-                </select>
-              </label>
-              <SubmitButton size="sm" variant="secondary" pendingLabel="Enregistrement…">
-                Enregistrer
-              </SubmitButton>
-            </form>
+            <RegimeForm
+              invoiceId={invoice.id}
+              regime={auteur ? 'da' : 'ae'}
+              modele={String(modeleDA)}
+              libellesModeles={([2, 3, 4] as const).map((m) => ({
+                value: String(m),
+                label: `Modèle ${m} (${tauxAffiche(m)})`,
+              }))}
+            />
           )}
           {calculDA && (
             <div className="mt-3 rounded-md bg-cream-muted px-3 py-2 text-xs text-navy/80">

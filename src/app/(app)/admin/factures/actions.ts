@@ -244,6 +244,8 @@ export async function deposerFacturesDiverses(_prev: DepotDiversResult, fd: Form
   const user = await requireRole('manager', 'admin')
   const fichiers = fd.getAll('files').filter((f): f is File => f instanceof File && f.size > 0)
   const categoryId = String(fd.get('category_id') ?? '') || null
+  // « Pour le compte de » : réservé aux admins (factures des commerciaux et closers).
+  const providerId = user.role === 'admin' ? String(fd.get('provider_id') ?? '') || null : null
   if (!fichiers.length) return { error: 'Choisissez au moins un PDF.' }
   if (fichiers.length > 10) return { error: '10 factures au plus par dépôt.' }
 
@@ -260,10 +262,11 @@ export async function deposerFacturesDiverses(_prev: DepotDiversResult, fd: Form
       submittedBy: user.id,
       channel: 'upload',
       categoryId,
+      providerId,
     })
     if (r.ok) {
       faites.push(`${r.fournisseur} ${r.numero}${r.fournisseurCree ? ' (fournisseur créé)' : ''}`)
-      await logAudit(null, { actorId: user.id, entityType: 'invoice', entityId: r.invoiceId!, action: 'facture_diverse_deposee' })
+      await logAudit(null, { actorId: user.id, entityType: 'invoice', entityId: r.invoiceId!, action: 'facture_diverse_deposee', payload: providerId ? { pour_le_compte_de: providerId } : undefined })
     } else ratees.push(`${f.name} : ${r.error}`)
   }
   rafraichir()
@@ -387,12 +390,19 @@ export async function rattacherExpediteur(fd: FormData): Promise<void> {
  * va sur la fiche du fournisseur (ses prochaines factures suivent), le modèle
  * DA est figé sur la note. Rien ne se fait sur une facture payée.
  */
-export async function definirRegimeFacture(fd: FormData): Promise<void> {
+export interface RegimeResultat {
+  ok?: boolean
+  error?: string
+}
+
+export async function definirRegimeFacture(fd: FormData): Promise<RegimeResultat> {
   const user = await requireRole('admin')
   const id = String(fd.get('invoice_id') ?? '')
   const regime = String(fd.get('regime') ?? '')
   const modele = String(fd.get('da_model') ?? '2')
-  if (!id || !['ae', 'da'].includes(regime) || !['2', '3', '4'].includes(modele)) return
+  if (!id || !['ae', 'da'].includes(regime) || !['2', '3', '4'].includes(modele)) {
+    return { error: 'Choix invalide.' }
+  }
 
   const db = createServiceClient()
   const brand = await activeBrandId()
@@ -402,11 +412,22 @@ export async function definirRegimeFacture(fd: FormData): Promise<void> {
     .eq('id', id)
     .eq('brand', brand)
     .maybeSingle()
-  if (!facture || facture.kind !== 'misc' || facture.status === 'paid') return
+  if (!facture) return { error: 'Facture introuvable.' }
+  if (facture.kind !== 'misc') return { error: 'Seule une facture remontée se règle ici.' }
+  if (facture.status === 'paid') return { error: 'Facture payée : le régime ne se change plus.' }
 
   const employment = regime === 'da' ? 'droits_auteur' : 'independant'
-  await db.from('inv_providers').update({ employment_type: employment }).eq('id', facture.provider_id).eq('brand', brand)
-  await db.from('inv_invoices').update({ da_model: regime === 'da' ? modele : null }).eq('id', id)
+  const { error: e1 } = await db
+    .from('inv_providers')
+    .update({ employment_type: employment })
+    .eq('id', facture.provider_id)
+    .eq('brand', brand)
+  if (e1) return { error: `Fiche fournisseur non mise à jour : ${e1.message}` }
+  const { error: e2 } = await db
+    .from('inv_invoices')
+    .update({ da_model: regime === 'da' ? modele : null })
+    .eq('id', id)
+  if (e2) return { error: `Facture non mise à jour : ${e2.message}` }
   await logAudit(null, {
     actorId: user.id,
     entityType: 'invoice',
@@ -414,8 +435,9 @@ export async function definirRegimeFacture(fd: FormData): Promise<void> {
     action: 'regime_facture',
     payload: { regime, da_model: regime === 'da' ? modele : null },
   })
-  revalidatePath(`/admin/factures/${id}`)
-  revalidatePath('/remunerations')
+  // Pas de revalidatePath ici : la page se recharge côté client (RegimeForm),
+  // les pages concernées sont dynamiques et relisent la base à chaque visite.
+  return { ok: true }
 }
 
 export interface RelanceResultat {

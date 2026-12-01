@@ -49,7 +49,7 @@ export async function loadInvoiceForRender(
  * net à lui virer. Lus sur la fiche et les prestations au moment du rendu :
  * l'instantané de l'émetteur ne les porte pas.
  */
-async function auteurDe(
+export async function auteurDe(
   invoice: Invoice,
   lignesFacture: InvoiceLine[] = [],
   apercu?: ModeApercu,

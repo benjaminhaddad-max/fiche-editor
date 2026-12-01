@@ -8,9 +8,12 @@ import { SubmitButton } from '@/components/ui/SubmitButton'
 export function MiscInvoiceUpload({
   categories,
   inboundAddress,
+  fournisseurs,
 }: {
   categories: { id: string; name: string }[]
   inboundAddress: string | null
+  /** Admin seulement : déposer la facture d'un commercial ou d'un closer à sa place. */
+  fournisseurs?: { id: string; label: string }[]
 }) {
   const [state, action] = useActionState<DepotDiversResult, FormData>(deposerFacturesDiverses, {})
   return (
@@ -37,11 +40,25 @@ export function MiscInvoiceUpload({
             ))}
           </Select>
         </div>
+        {fournisseurs && fournisseurs.length > 0 && (
+          <div className="w-72">
+            <Select id="provider_id" name="provider_id" label="Pour le compte de" defaultValue="">
+              <option value="">Retrouvé par la lecture</option>
+              {fournisseurs.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <SubmitButton pendingLabel="Lecture des factures…">Déposer</SubmitButton>
       </form>
       <p className="mt-2 text-xs text-muted">
         Chaque PDF est lu : fournisseur retrouvé (ou créé, sans compte) et montants repris. La facture arrive
         directement chez Benjamin, dans les factures validées.
+        {fournisseurs && fournisseurs.length > 0 &&
+          ' Pour la facture d’un commercial ou d’un closer, choisissez-le dans « Pour le compte de » : elle lui est rattachée quel que soit ce qu’on lit sur le PDF.'}
         {inboundAddress && (
           <>
             {' '}

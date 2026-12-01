@@ -3,6 +3,8 @@ import { RefreshCw } from 'lucide-react'
 import { ARattacher } from '@/components/admin/ARattacher'
 import { InvoiceTable, type AdminInvoiceRow } from '@/components/admin/InvoiceTable'
 import { MiscInvoiceUpload } from '@/components/admin/MiscInvoiceUpload'
+import { fournisseursPourDepot } from '@/lib/invoice/misc'
+import { getSessionUser } from '@/lib/auth'
 import { FacturesHorsPlateforme } from '@/components/admin/FacturesHorsPlateforme'
 import { facturesHorsPlateforme } from '@/lib/invoice/hors-plateforme'
 import { Card, EmptyState } from '@/components/ui/Page'
@@ -269,7 +271,11 @@ export async function VueFactures({ onglet }: { onglet?: string }) {
       {courant === 'diverses' && (
         <>
           <Card className="mb-6 p-5">
-            <MiscInvoiceUpload categories={cats ?? []} inboundAddress={inbound} />
+            <MiscInvoiceUpload
+              categories={cats ?? []}
+              inboundAddress={inbound}
+              fournisseurs={(await getSessionUser())?.role === 'admin' ? await fournisseursPourDepot() : undefined}
+            />
           </Card>
           <FacturesHorsPlateforme factures={await facturesHorsPlateforme()} />
         </>

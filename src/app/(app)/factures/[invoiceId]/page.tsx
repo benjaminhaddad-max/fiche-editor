@@ -1,12 +1,13 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft, Download } from 'lucide-react'
+import { certificatPossible } from '@/lib/invoice/certificat-precompte'
 import { Button } from '@/components/ui/Button'
 import { InvoiceDetail } from '@/components/invoices/InvoiceDetail'
 import { requireProvider } from '@/lib/auth'
 import { formatDate } from '@/lib/format'
 import { createServerSupabase } from '@/lib/supabase/server'
-import type { Invoice, InvoiceLine } from '@/lib/types'
+import { estAuteur, type Invoice, type InvoiceLine } from '@/lib/types'
 import { InvoiceUpload } from '@/components/invoices/InvoiceUpload'
 import { sendInvoice, uploadInvoicePdf, useGeneratedPdf } from '../actions'
 import { activeBrand } from '@/lib/brand/actif'
@@ -60,6 +61,15 @@ export default async function InvoicePage({
             Télécharger le PDF
           </Button>
         </a>
+        {/* Droits d'auteur : la certification de précompte, due une fois la note payée. */}
+        {estAuteur(provider.employment_type) && certificatPossible(invoice.paid_at) && (
+          <a href={`/api/factures/${invoice.id}/certificat`} target="_blank" rel="noreferrer">
+            <Button variant="secondary">
+              <Download size={16} />
+              Certification de précompte
+            </Button>
+          </a>
+        )}
 
       </div>
 

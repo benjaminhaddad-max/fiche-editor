@@ -204,6 +204,12 @@ export async function enregistrerFactureDiverse(input: {
   /** Comment le manager a été retrouvé. Vide = facture encore à rattacher. */
   inboundMatch?: 'adresse' | 'ia' | 'manuel' | 'groupe' | null
   categoryId?: string | null
+  /**
+   * Fournisseur désigné par celui qui dépose (un admin qui dépose la facture
+   * d'un commercial ou d'un closer, demande de Benjamin Koskas du 01/12/2026) :
+   * la facture lui est rattachée sans chercher ni créer de fiche.
+   */
+  providerId?: string | null
 }): Promise<FactureDiverseResultat> {
   const db = createServiceClient()
   const { data: cats } = await db
@@ -234,7 +240,19 @@ export async function enregistrerFactureDiverse(input: {
         'Ce document est émis par notre propre société (reçu ou facture à un élève), pas par un fournisseur : il n’a pas été enregistré. Pour une note de droits d’auteur, l’auteur doit y figurer comme émetteur.',
     }
   }
-  const nom = lu.fournisseur.nom?.trim()
+  // ---- Fournisseur désigné : il prime sur ce que dit la lecture.
+  let designe: { id: string; legal_name: string; siret: string | null; contact_email: string | null; echeancier_groupe_id: string | null } | null = null
+  if (input.providerId) {
+    const { data } = await db
+      .from('inv_providers')
+      .select('id, legal_name, siret, contact_email, echeancier_groupe_id')
+      .eq('id', input.providerId)
+      .eq('brand', await activeBrandId())
+      .maybeSingle()
+    if (!data) return { ok: false, error: 'Le fournisseur choisi est introuvable dans cette marque.' }
+    designe = data
+  }
+  const nom = designe?.legal_name ?? lu.fournisseur.nom?.trim()
   const ttc = lu.total_ttc ?? (lu.total_ht !== null ? round2(lu.total_ht + (lu.montant_tva ?? 0)) : null)
   if (!nom || ttc === null) {
     return { ok: false, error: lu.avertissement ?? 'Fournisseur ou montant illisible sur ce document.' }
@@ -264,6 +282,7 @@ export async function enregistrerFactureDiverse(input: {
   const memeAdresse = (f: (typeof liste)[number], a: string) =>
     f.contact_email?.toLowerCase() === a || f.user?.email?.toLowerCase() === a
   let fiche =
+    (designe && { ...designe, user: null }) ||
     (siret && liste.find((f) => (f.siret ?? '').replace(/\D/g, '') === siret)) ||
     (email && liste.find((f) => memeAdresse(f, email))) ||
     (envoi && liste.find((f) => memeAdresse(f, envoi))) ||
@@ -415,4 +434,14 @@ export async function enregistrerFactureDiverse(input: {
     fournisseurCree: cree,
     avertissement: lu.avertissement,
   }
+}
+
+/** Les fiches de la marque, pour choisir à qui rattacher une facture déposée par un admin. */
+export async function fournisseursPourDepot(): Promise<{ id: string; label: string }[]> {
+  const { data } = await createServiceClient()
+    .from('inv_providers')
+    .select('id, legal_name, employment_type')
+    .eq('brand', await activeBrandId())
+    .order('legal_name')
+  return (data ?? []).map((f) => ({ id: f.id, label: f.legal_name }))
 }
