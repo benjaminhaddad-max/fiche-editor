@@ -19,11 +19,11 @@ import type { AppUser, Provider, Role } from '@/lib/types'
  */
 const profilsDuCompte = cache(async (): Promise<AppUser[]> => {
   const supabase = await createServerSupabase()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) return []
-  const { data } = await supabase.from('inv_users').select('*').eq('auth_id', user.id)
+  // Jeton vérifié sur place (voir middleware) : un aller-retour réseau de moins par page.
+  const { data: jeton } = await supabase.auth.getClaims()
+  const authId = jeton?.claims?.sub
+  if (!authId) return []
+  const { data } = await supabase.from('inv_users').select('*').eq('auth_id', authId)
   return ((data ?? []) as AppUser[]).filter((p) => p.is_active && portalAccepts(p.brand))
 })
 

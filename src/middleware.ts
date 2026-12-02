@@ -27,9 +27,11 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // getClaims vérifie la signature du jeton sur place (clés ES256 du projet,
+  // mises en cache) au lieu d'interroger le serveur d'authentification à
+  // chaque clic. Il rafraîchit la session si elle a expiré, comme avant.
+  const { data } = await supabase.auth.getClaims()
+  const user = data?.claims?.sub ? { id: data.claims.sub } : null
 
   const { pathname } = request.nextUrl
 

@@ -20,24 +20,32 @@ export default async function AppLayout({
   children: React.ReactNode
 }) {
   const user = await requireUser()
-  const impersonator = await getImpersonator(user)
 
-  let salarie = false
-  if (user.role === 'prestataire') {
-    const supabase = await createServerSupabase()
-    const { data } = await supabase.from('inv_providers').select('employment_type').eq('user_id', user.id).maybeSingle()
-    salarie = isSalaried(data?.employment_type)
-  }
+  // Tout ce dont la coque a besoin part en même temps : en série, chaque
+  // lecture attendait la précédente et la page payait la somme des trajets.
+  const [impersonator, typeEmploi, ficheSalarie, equipe, unread, marque, ecoles] = await Promise.all([
+    getImpersonator(user),
+    user.role === 'prestataire'
+      ? createServerSupabase().then(async (supabase) => {
+          const { data } = await supabase.from('inv_providers').select('employment_type').eq('user_id', user.id).maybeSingle()
+          return data?.employment_type
+        })
+      : Promise.resolve(undefined),
+    maFicheSalarie(user),
+    gereLeSocial(user),
+    countUnread(user.id),
+    activeBrand(),
+    marquesDisponibles(),
+  ])
+
+  let salarie = user.role === 'prestataire' && isSalaried(typeEmploi)
   // Espace Social : une fiche salarié ouvre le formulaire mensuel, quel que
   // soit le rôle ; l'équipe paie ouvre la validation.
-  const social = { formulaire: Boolean(await maFicheSalarie(user)), equipe: await gereLeSocial(user) }
+  const social = { formulaire: Boolean(ficheSalarie), equipe }
   if (user.role === 'prestataire' && social.formulaire) salarie = true
-  const unread = await countUnread(user.id)
-  const marque = await activeBrand()
   // Le sélecteur ne s'affiche que s'il y a vraiment un choix à faire :
   // une direction transverse, ou quelqu'un qui travaille pour plusieurs
   // écoles — Meryeme dirige Linova et donne des cours pour Diploma.
-  const ecoles = await marquesDisponibles()
   const peutChoisir = ecoles.length > 1
 
   return (
