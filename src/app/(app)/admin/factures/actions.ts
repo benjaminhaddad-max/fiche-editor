@@ -9,7 +9,7 @@ import { activeBrand, activeBrandId } from '@/lib/brand/actif'
 import { rafraichirPaiements, syncInvoiceToPennylane } from '@/lib/invoice/pennylane'
 import { isPennylaneConfigured, setSupplierInvoicePaymentStatus } from '@/lib/pennylane/client'
 import { enregistrerFactureDiverse } from '@/lib/invoice/misc'
-import { facturesAVerifier } from '@/lib/invoice/ecart-db'
+import { facturesAVerifier, rattacherLignesDeLEcart } from '@/lib/invoice/ecart-db'
 import { MOTIF_ECART_BLOQUE } from '@/lib/invoice/ecart'
 import { cycleForDate, todayParis } from '@/lib/cycle'
 import { relancerDeclarations } from '@/lib/relances'
@@ -140,12 +140,15 @@ export async function validerEcart(fd: FormData): Promise<void> {
     .is('ecart_valide_at', null)
     .select('id')
   if (maj?.length) {
+    // Facturé plus que prévu : les prestations qui expliquent l'écart sont
+    // rattachées à cette facture, sinon le bordereau suivant les repaierait.
+    const rattachees = await rattacherLignesDeLEcart(id)
     await logAudit(null, {
       actorId: user.id,
       entityType: 'invoice',
       entityId: id,
       action: 'validate_ecart',
-      payload: { motif, controle: avant?.ai_check ?? null, attendu: avant?.subtotal_ht ?? null },
+      payload: { motif, controle: avant?.ai_check ?? null, attendu: avant?.subtotal_ht ?? null, rattachees },
     })
   }
   rafraichir()

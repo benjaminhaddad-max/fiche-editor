@@ -7,7 +7,7 @@ const source = readFileSync(new URL('./ecart.ts', import.meta.url), 'utf8')
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 })
-const { aUnEcart, aVerifier } = await import(
+const { aUnEcart, aVerifier, lignesDeLEcart } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 )
 
@@ -35,4 +35,19 @@ test('montants égaux au centime : rien à vérifier', () => {
 
 test('un contrôle périmé (matches vrai mais montants différents) est rattrapé', () => {
   assert.equal(aVerifier({ ai_check: controle(371, 307.6, true) }), true)
+})
+
+test('Salomé : 1 484 facturés pour 384 prévus, le coaching de 1 100 est retrouvé', () => {
+  const lignes = [{ id: 'a', total_ht: 66 }, { id: 'oct', total_ht: 1100 }, { id: 'nov', total_ht: 1100 }]
+  assert.deepEqual(lignesDeLEcart(lignes, 1100).map((l) => l.id), ['oct'])
+})
+
+test('écart fait de plusieurs lignes, au centime', () => {
+  const lignes = [{ id: 'a', total_ht: 30 }, { id: 'b', total_ht: 50.5 }, { id: 'c', total_ht: 12 }]
+  assert.deepEqual(lignesDeLEcart(lignes, 42).map((l) => l.id), ['a', 'c'])
+})
+
+test('aucune combinaison juste : on ne rattache rien', () => {
+  assert.equal(lignesDeLEcart([{ total_ht: 30 }, { total_ht: 50 }], 60), null)
+  assert.equal(lignesDeLEcart([], 60), null)
 })

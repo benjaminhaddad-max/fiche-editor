@@ -36,5 +36,22 @@ export function aVerifier(f: EcartFacture): boolean {
   return aUnEcart(f) && !f.ecart_valide_at
 }
 
+/**
+ * Les lignes dont la somme fait exactement `cible`, en prenant le moins de
+ * lignes possible (au plus 12 candidates examinées). `null` si aucune.
+ */
+export function lignesDeLEcart<T extends { total_ht: number }>(lignes: T[], cible: number): T[] | null {
+  const c = lignes.slice(0, 12)
+  const cents = (v: number) => Math.round(Number(v) * 100)
+  const but = cents(cible)
+  let meilleur: T[] | null = null
+  for (let masque = 1; masque < 1 << c.length; masque++) {
+    const choix = c.filter((_, i) => masque & (1 << i))
+    if (meilleur && choix.length >= meilleur.length) continue
+    if (choix.reduce((s, l) => s + cents(l.total_ht), 0) === but) meilleur = choix
+  }
+  return meilleur
+}
+
 export const MOTIF_ECART_BLOQUE =
   'Écart de montant à vérifier : un administrateur doit le valider avant tout paiement.'
