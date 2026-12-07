@@ -927,6 +927,19 @@ export async function templates(brand?: BrandId) {
     ),
   }),
 
+  socialNonEnvoye: (p: { label: string; groupe: string; noms: string[]; query: string }) => ({
+    subject: `Paie de ${p.label} (${p.groupe.toLowerCase()}) : ${p.noms.length} saisie(s) validée(s) pas envoyée(s) à Net Paye`,
+    html: layout(m,
+      'Des éléments validés ne sont pas partis',
+      `<p style="margin:0 0 12px;">Les éléments de ${p.label} — ${p.groupe.toLowerCase()} — sont validés mais n'ont pas été
+          envoyés à Net Paye : ${p.noms.join(', ')}.</p>
+       <p style="margin:0 0 12px;">Tant que l'envoi n'est pas fait, ces personnes ne sont pas payées.</p>
+       <p style="margin:0;">Ouvrez l'onglet <strong>${p.groupe}</strong> de ${p.label} et cliquez « Envoyer à Net Paye ».
+          Ce rappel revient chaque jour jusqu'à l'envoi.</p>`,
+      { label: 'Ouvrir l’Espace Social', href: `${APP_URL}/social?${p.query}` }
+    ),
+  }),
+
   socialNetPaye: (p: {
     nom: string
     label: string

@@ -4,7 +4,7 @@ import { activeBrandId, sousMarque } from '@/lib/brand/actif'
 import { deliver } from '@/lib/email/notify'
 import { templates } from '@/lib/email/templates'
 import { createServiceClient } from '@/lib/supabase/service'
-import { etapes, maintenantParis, repere, type Etape } from '@/lib/social/calendrier'
+import { etapes, maintenantParis, moisPrecedentDe, repere, type Etape } from '@/lib/social/calendrier'
 import { tableauDuMois } from '@/lib/social/donnees'
 import { lireParametres } from '@/lib/social/parametres'
 import { demanderElements } from '@/lib/social/relances'
@@ -78,6 +78,40 @@ async function jouer(db: Db, date: string, maintenant: string): Promise<Record<s
     else resultat = await demanderElements(groupe, period, e.cle !== 'ouverture')
     await db.from('inv_cycle_events').update({ detail: resultat ?? {} }).eq('cycle_month', period).eq('event', cle)
     fait[`${groupe}:${period}:${e.cle}`] = resultat
+  }
+
+  // Validé mais jamais envoyé. L'envoi à Net Paye est un clic de Shirel,
+  // groupe par groupe, et rien ne signalait l'oubli : en novembre 2026, seul
+  // l'onglet « fixes » est parti. Les vacataires (Sarah Quero, Régis
+  // Philippeau…) étaient validés et n'ont pas été payés le 30. Passé
+  // l'heure d'envoi, l'équipe paie reçoit un rappel chaque matin tant qu'il
+  // reste une saisie validée non transmise, pour ce mois et le précédent.
+  const heure = Number(maintenant.slice(11, 13))
+  if (heure >= 9) {
+    for (const period of [moisPrecedentDe(mois), mois]) {
+      for (const groupe of ['fixes', 'vacataires'] as GroupeSocial[]) {
+        const envoi = etapes(groupe, period, calendrier).find((e) => e.cle === 'envoi')
+        if (!envoi || maintenant < repere(envoi.date, envoi.heure + 2)) continue
+        const oublies = (await tableauDuMois(period, groupe)).filter((l) => l.saisie.status === 'valide')
+        if (!oublies.length) continue
+        const cle = `${await activeBrandId()}:social_${groupe}_non_envoye_${date}`
+        const { error } = await db.from('inv_cycle_events').insert({ cycle_month: period, event: cle })
+        if (error) continue
+        for (const email of equipe) {
+          await deliver({
+            to: { email },
+            ...(await templates()).socialNonEnvoye({
+              label: libelleMois(period),
+              groupe: GROUPE_LABEL[groupe],
+              noms: oublies.map((l) => l.salarie.nom),
+              query: `groupe=${groupe}&mois=${period}`,
+            }),
+            template: 'social_non_envoye',
+          })
+        }
+        fait[`${groupe}:${period}:non_envoye`] = oublies.map((l) => l.salarie.nom)
+      }
+    }
   }
   return fait
 }

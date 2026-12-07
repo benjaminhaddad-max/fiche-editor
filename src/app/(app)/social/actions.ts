@@ -401,6 +401,39 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
     .in('provider_id', retenues.map((l) => l.salarie.providerId))
     .eq('status', 'valide')
 
+  // Chaque salarié transmis est prévenu, une fois par mois : c'est le
+  // seul moment où « transmis à la paie » est vrai.
+  const t = await templates()
+  for (const l of retenues) {
+    const sesMissions = l.missions.filter((m) => m.status === 'manager_approved' || m.status === 'approved')
+    if (!l.salarie.email || !sesMissions.length) continue
+    const avis = t.statementSent({
+      providerName: l.salarie.nom,
+      total: Math.round(sesMissions.reduce((s, m) => s + m.total, 0) * 100) / 100,
+      lines: sesMissions.length,
+      label: libelleMois(mois),
+      deadline: '',
+      paymentDate: '',
+      salaried: true,
+    })
+    const { count: deja } = await db
+      .from('inv_email_log')
+      .select('id', { count: 'exact', head: true })
+      .eq('template', 'payroll_notice')
+      .eq('provider_id', l.salarie.providerId)
+      .eq('subject', avis.subject)
+      .eq('status', 'sent')
+    if (deja) continue
+    await deliver({
+      to: { email: l.salarie.email, name: l.salarie.nom },
+      ...avis,
+      template: 'payroll_notice',
+      entityType: 'provider',
+      entityId: l.salarie.providerId,
+      providerId: l.salarie.providerId,
+    })
+  }
+
   await logAudit(null, {
     actorId: user.id,
     entityType: 'user',

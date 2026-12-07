@@ -273,38 +273,14 @@ export async function envoyerBordereaux(
     const dest = (p as unknown as { user: { email: string; full_name: string; is_active: boolean } | null } | null)?.user
 
     if (isSalaried(employment)) {
+      // Pas d'avis ici. Une ligne qui arrive jusqu'au bordereau n'a pas de
+      // lot de paie : elle n'est donc pas transmise. L'avis « transmis à la
+      // paie » partait quand même, chaque matin (cron du cycle), et Sarah
+      // Quero, Régis Philippeau, Danial et Mhaude Yapo l'ont reçu en
+      // décembre 2026 alors que leurs vacations de novembre n'étaient jamais
+      // parties chez Net Paye. Il part désormais au vrai envoi, depuis
+      // l'Espace Social (envoyerNetPaye).
       salaries++
-      const avis = (await templates()).statementSent({
-        providerName: dest?.full_name ?? '',
-        total: round2(total),
-        lines: ids.length,
-        label: cycle.label,
-        deadline: limite,
-        paymentDate: cycle.paymentDate,
-        salaried: true,
-      })
-      // Une fois par mois et par personne. Les lignes d'un salarié ne
-      // reçoivent pas de bordereau : le rattrapage quotidien (cron du cycle)
-      // les retrouvait chaque matin et renvoyait l'avis. Régis Philippeau,
-      // Danial, Sarah Quero et Mhaude Yapo l'ont reçu sept jours de suite
-      // en décembre 2026. Le journal des envois fait foi : l'objet porte le mois.
-      const { count: dejaPrevenu } = await db
-        .from('inv_email_log')
-        .select('id', { count: 'exact', head: true })
-        .eq('template', 'payroll_notice')
-        .eq('provider_id', providerId)
-        .eq('subject', avis.subject)
-        .eq('status', 'sent')
-      if (dest?.is_active && !dejaPrevenu) {
-        await deliver({
-          to: { email: dest.email, name: dest.full_name },
-          ...avis,
-          template: 'payroll_notice',
-          entityType: 'provider',
-          entityId: providerId,
-          providerId,
-        })
-      }
       continue
     }
 
