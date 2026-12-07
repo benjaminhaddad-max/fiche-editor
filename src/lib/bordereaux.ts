@@ -274,18 +274,31 @@ export async function envoyerBordereaux(
 
     if (isSalaried(employment)) {
       salaries++
-      if (dest?.is_active) {
+      const avis = (await templates()).statementSent({
+        providerName: dest?.full_name ?? '',
+        total: round2(total),
+        lines: ids.length,
+        label: cycle.label,
+        deadline: limite,
+        paymentDate: cycle.paymentDate,
+        salaried: true,
+      })
+      // Une fois par mois et par personne. Les lignes d'un salarié ne
+      // reçoivent pas de bordereau : le rattrapage quotidien (cron du cycle)
+      // les retrouvait chaque matin et renvoyait l'avis. Régis Philippeau,
+      // Danial, Sarah Quero et Mhaude Yapo l'ont reçu sept jours de suite
+      // en décembre 2026. Le journal des envois fait foi : l'objet porte le mois.
+      const { count: dejaPrevenu } = await db
+        .from('inv_email_log')
+        .select('id', { count: 'exact', head: true })
+        .eq('template', 'payroll_notice')
+        .eq('provider_id', providerId)
+        .eq('subject', avis.subject)
+        .eq('status', 'sent')
+      if (dest?.is_active && !dejaPrevenu) {
         await deliver({
           to: { email: dest.email, name: dest.full_name },
-          ...(await templates()).statementSent({
-            providerName: dest.full_name,
-            total: round2(total),
-            lines: ids.length,
-            label: cycle.label,
-            deadline: limite,
-            paymentDate: cycle.paymentDate,
-            salaried: true,
-          }),
+          ...avis,
           template: 'payroll_notice',
           entityType: 'provider',
           entityId: providerId,
