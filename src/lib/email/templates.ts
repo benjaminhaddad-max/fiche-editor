@@ -949,6 +949,8 @@ export async function templates(brand?: BrandId) {
     manquants: string[]
     pieces: string[]
     transport?: { salaries: number; rembourse: number } | null
+    /** Vacataires : le net à payer de chacun, à ne jamais saisir comme un brut. */
+    netVacataires?: { nom: string; net: number }[]
   }) => ({
     subject: `${m.company.name} — éléments variables de ${p.label} (${p.groupe})`,
     html: layout(m,
@@ -956,6 +958,8 @@ export async function templates(brand?: BrandId) {
       `<p style="margin:0 0 12px;">Bonjour ${p.nom},</p>
        <p style="margin:0 0 12px;">Vous trouverez en pièce jointe le fichier d’import Silae des éléments variables de ${p.label} — ${p.groupe.toLowerCase()} : ${p.salaries} salarié(s), ${p.lignes} ligne(s), au format Matricule / Code / Valeur / Date début / Date fin. Toutes les lignes ont été validées par l’équipe paie.</p>
        ${p.manquants.length ? `<p style="margin:0 0 12px;color:#9a3412;">Code Silae encore à nous indiquer, laissé vide dans le fichier : ${p.manquants.join(', ')}.</p>` : ''}
+       ${p.netVacataires?.length ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires : montants NETS À PAYER, pas des bruts.</strong> Le brut est à reconstituer dans Silae pour que le salarié touche exactement ce net. Récapitulatif joint (recapitulatif-net-vacataires).</p>
+       <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.netVacataires.map((v) => `<li>${v.nom} : <strong>${v.net.toFixed(2).replace('.', ',')} € net à payer</strong></li>`).join('')}</ul>` : ''}
        ${p.transport ? `<p style="margin:0 0 12px;"><strong>Transport à saisir à la main</strong> : il n’est pas dans le fichier d’import (code Silae en attente). Le récapitulatif joint donne, pour ${p.transport.salaries} salarié(s), l’abonnement et le montant remboursé à 50 % (${p.transport.rembourse.toFixed(2).replace('.', ',')} € au total), avec les justificatifs.</p>` : ''}
        ${p.pieces.length ? `<p style="margin:0 0 6px;">Justificatifs joints :</p><ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.pieces.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
        <p style="margin:0;">Les montants des vacataires sont des nets : le brut est à reconstituer dans Silae.</p>`

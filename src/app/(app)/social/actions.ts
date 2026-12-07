@@ -338,6 +338,22 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
   const pieceRecap = recap.length
     ? [{ name: `recapitulatif-transport-${groupe}-${mois}.csv`, content: Buffer.from('\ufeff' + csvRecapTransport(recap), 'utf8').toString('base64') }]
     : []
+  // Le net des vacataires est un NET À PAYER. Son code Silae peut manquer
+  // (ligne au code vide) : Net Paye le ressaisissait alors à la main, et en
+  // novembre 2026 le net de Régis Philippeau a été saisi comme un brut. Le
+  // mail et un récapitulatif joint le disent en toutes lettres.
+  const netVacataires = groupe === 'vacataires'
+    ? lignes.filter((x) => x.variable === 'net_vacataire').map((x) => ({ matricule: x.matricule, nom: x.nom, net: x.valeur }))
+    : []
+  if (netVacataires.length) {
+    const n = (v: number) => v.toFixed(2).replace('.', ',')
+    const champ = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+    const corps = netVacataires.map((v) => [v.matricule, v.nom, n(v.net), 'NET À PAYER (pas un brut)'].map(champ).join(';'))
+    pieceRecap.push({
+      name: `recapitulatif-net-vacataires-${mois}.csv`,
+      content: Buffer.from('\ufeff' + ['Matricule;Salarié;Net à payer (€);Nature', ...corps].join('\r\n') + '\r\n', 'utf8').toString('base64'),
+    })
+  }
   for (const email of adressesNetPaye(params.netpayeEmail)) {
   await deliver({
     to: { email, name: params.netpayeNom },
@@ -350,6 +366,7 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
       manquants: manquants.map((m) => m.libelle),
       pieces: nomsPieces,
       transport: recap.length ? { salaries: recap.length, rembourse: Math.round(recap.reduce((t, r) => t + r.rembourse, 0) * 100) / 100 } : null,
+      netVacataires: netVacataires.map((v) => ({ nom: v.nom, net: v.net })),
     }),
     attachments: [{ name: fichier, content: Buffer.from('\ufeff' + csv, 'utf8').toString('base64') }, ...pieceRecap, ...jointes],
     template: 'social_netpaye',
