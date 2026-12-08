@@ -26,6 +26,7 @@ export const CODES_DEFAUT: CodesSilae = {
   mutuelle_dispense: '',
   mutuelle_changement: '',
   net_vacataire: '',
+  heures_vacataire: '',
 }
 
 export interface ParametresSocial {

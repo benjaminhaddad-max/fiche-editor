@@ -7,9 +7,9 @@ import { FlecheMois } from '@/components/ui/FlecheMois'
 import { EmptyState, PageHeader, StatTile } from '@/components/ui/Page'
 import { formatDate } from '@/lib/format'
 import { etapes, maintenantParis, moisPrecedentDe, moisSuivant, repere } from '@/lib/social/calendrier'
-import { tableauDuMois } from '@/lib/social/donnees'
+import { contenuFichier, tableauDuMois } from '@/lib/social/donnees'
 import { lireParametres, requireEquipeSocial } from '@/lib/social/parametres'
-import { codesManquants, lignesSilae } from '@/lib/social/saisie'
+import { codesManquants } from '@/lib/social/saisie'
 import { GROUPE_LABEL, type GroupeSocial } from '@/lib/social/types'
 
 const libelleMois = (m: string) =>
@@ -32,7 +32,7 @@ export default async function SocialPage({ searchParams }: { searchParams: Promi
   const calendrier = etapes(groupe, mois, params.calendrier)
   const compte = (s: string) => lignes.filter((l) => l.saisie.status === s).length
   const validees = lignes.filter((l) => l.saisie.status === 'valide')
-  const manquants = codesManquants(validees.flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, params.codes)))
+  const manquants = codesManquants(contenuFichier(lignes, params.codes).lignes)
   const url = (m: string, g: GroupeSocial = groupe) => `/social?groupe=${g}&mois=${m}`
 
   return (
@@ -102,7 +102,8 @@ export default async function SocialPage({ searchParams }: { searchParams: Promi
               <div>
                 <p className="text-sm font-semibold text-navy">Envoi à Net Paye</p>
                 <p className="mt-1 text-xs text-muted">
-                  Le fichier ne reprend que les {validees.length} saisie(s) validée(s). L’envoi part sur votre clic, avec les justificatifs, et
+                  Le fichier ne reprend que les {validees.length} saisie(s) validée(s)
+                  {groupe === 'vacataires' ? ', plus une ligne à 0 € pour chaque vacataire sans mission ce mois-ci (sinon Silae reprend son mois précédent). Net et heures de chacun partent chaque mois' : ''}. L’envoi part sur votre clic, avec les justificatifs, et
                   les lignes passent « transmis à la paie ».
                   {params.netpayeEmail ? ` Destinataire : ${params.netpayeNom} (${params.netpayeEmail}).` : ' Aucune adresse Net Paye : renseignez-la dans Paramètres.'}
                 </p>

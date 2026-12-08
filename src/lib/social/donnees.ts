@@ -4,7 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { etatDispense, type Dispense, type EtatDispense } from './dispense'
 import { comptePartage } from './exceptions'
 import { maintenantParis } from './calendrier'
-import { controler, lireSaisie, type Anomalie, type Salarie, type Saisie } from './saisie'
+import { controler, lignesSilae, lireSaisie, type Anomalie, type LigneSilae, type Salarie, type Saisie } from './saisie'
+import type { CodesSilae } from './parametres'
 import { groupeDuProfil, type GroupeSocial, type ProfilSocial } from './types'
 
 export const COLONNES_FICHE =
@@ -153,4 +154,42 @@ export async function tableauDuMois(period: string, groupe?: GroupeSocial): Prom
 export async function ligneDuSalarie(providerId: string, period: string): Promise<LigneSocial | null> {
   const lignes = await tableauDuMois(period)
   return lignes.find((l) => l.salarie.providerId === providerId) ?? null
+}
+
+/** Les heures des missions acquises d'un vacataire, et ses forfaits sans horaire. */
+export function heuresDuMois(l: Pick<LigneSocial, 'missions'>): { heures: number; sansHoraire: number } {
+  const acquises = l.missions.filter((m) => estAcquise(m.status))
+  const heures = acquises.reduce((t, m) => t + (m.heures ?? 0), 0)
+  return { heures: Math.round(heures * 100) / 100, sansHoraire: acquises.filter((m) => m.heures == null).length }
+}
+
+/**
+ * Ce qui part dans le fichier Silae d'un groupe.
+ *
+ * Les saisies validées, et pour les vacataires une ligne à 0 pour chacun de
+ * ceux qui n'ont rien ce mois-ci : sans ligne, Silae reprend le montant du
+ * mois précédent (Odile, Net Paye, 08/12/2026). C'est ainsi qu'en novembre
+ * 2026 les bulletins de vacataires ont repris le fichier d'octobre.
+ *
+ * Un vacataire qui a des missions validées mais dont la saisie ne l'est
+ * pas bloque l'envoi : le laisser dehors, c'est lui faire reprendre son
+ * mois précédent ; l'envoyer à 0, c'est ne pas le payer.
+ */
+export function contenuFichier(tableau: LigneSocial[], codes: CodesSilae): {
+  retenues: LigneSocial[]
+  aZero: LigneSocial[]
+  aValider: LigneSocial[]
+  lignes: LigneSilae[]
+} {
+  const retenues = tableau.filter((l) => l.saisie.status === 'valide')
+  const vacatairesHors = tableau.filter(
+    (l) => l.salarie.profil === 'vacataire' && l.saisie.status !== 'valide' && l.saisie.status !== 'transmis'
+  )
+  const aZero = vacatairesHors.filter((l) => l.netEnCours <= 0)
+  const aValider = vacatairesHors.filter((l) => l.netEnCours > 0)
+  const lignes = [
+    ...retenues.flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes, { heures: heuresDuMois(l).heures })),
+    ...aZero.flatMap((l) => lignesSilae(l.salarie, { ...l.saisie, nothing_to_report: true }, 0, codes, { heures: 0 })),
+  ]
+  return { retenues, aZero, aValider, lignes }
 }

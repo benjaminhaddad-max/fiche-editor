@@ -95,6 +95,7 @@ export type VariableSilae =
   | 'mutuelle_dispense'
   | 'mutuelle_changement'
   | 'net_vacataire'
+  | 'heures_vacataire'
 
 export const VARIABLES: { cle: VariableSilae; libelle: string; valeur: string }[] = [
   { cle: 'conges_payes', libelle: 'Congés payés', valeur: 'nombre de jours, avec dates' },
@@ -104,5 +105,6 @@ export const VARIABLES: { cle: VariableSilae; libelle: string; valeur: string }[
   { cle: 'transport', libelle: 'Transport (prise en charge 50 %)', valeur: 'montant remboursé' },
   { cle: 'mutuelle_dispense', libelle: 'Mutuelle — dispense', valeur: '1' },
   { cle: 'mutuelle_changement', libelle: 'Mutuelle — changement de situation', valeur: '1' },
-  { cle: 'net_vacataire', libelle: 'Net vacataires (missions)', valeur: 'montant net, Silae reconstitue le brut' },
+  { cle: 'net_vacataire', libelle: 'Net vacataires (missions)', valeur: 'montant net, Silae reconstitue le brut ; une ligne chaque mois, même à 0' },
+  { cle: 'heures_vacataire', libelle: 'Heures effectuées (vacataires)', valeur: 'nombre d’heures du mois, même à 0' },
 ]

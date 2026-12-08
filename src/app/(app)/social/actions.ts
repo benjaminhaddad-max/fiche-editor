@@ -11,7 +11,7 @@ import { INVOICE_BUCKET } from '@/lib/invoice/store'
 import { ouvrirIdentite } from '@/lib/personnes'
 import { createServiceClient } from '@/lib/supabase/service'
 import { completerCalendrier } from '@/lib/social/calendrier'
-import { ligneDuSalarie, tableauDuMois, type LigneSocial } from '@/lib/social/donnees'
+import { contenuFichier, heuresDuMois, ligneDuSalarie, tableauDuMois, type LigneSocial } from '@/lib/social/donnees'
 import { lignesImport, lireCsv, lireXlsx } from '@/lib/social/fichier'
 import { lireConges, lireHeuresSup, SchemaFormulaire } from '@/lib/social/formulaire'
 import { importerSalaries, type ResultatImport } from '@/lib/social/import'
@@ -277,9 +277,9 @@ export async function relancerSalaries(_p: Resultat, fd: FormData): Promise<Resu
  */
 async function fichierDuMois(mois: string, groupe: GroupeSocial) {
   const { codes } = await lireParametres()
-  const retenues = (await tableauDuMois(mois, groupe)).filter((l) => l.saisie.status === 'valide')
-  const lignes = retenues.flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes))
-  return { retenues, lignes, csv: csvSilae(lignes), manquants: codesManquants(lignes) }
+  const tableau = await tableauDuMois(mois, groupe)
+  const { retenues, aZero, aValider, lignes } = contenuFichier(tableau, codes)
+  return { tableau, retenues, aZero, aValider, lignes, csv: csvSilae(lignes), manquants: codesManquants(lignes) }
 }
 
 /**
@@ -295,8 +295,13 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
   if (!MOIS.test(mois) || !(groupe in GROUPE_LABEL)) return { error: 'Mois ou groupe invalide.' }
   const params = await lireParametres()
   if (!params.netpayeEmail) return { error: 'Renseignez d’abord l’adresse de Net Paye dans Paramètres.' }
-  const { retenues, lignes, csv, manquants } = await fichierDuMois(mois, groupe)
+  const { tableau, retenues, aZero, aValider, lignes, csv, manquants } = await fichierDuMois(mois, groupe)
   if (!retenues.length) return { error: 'Aucune saisie validée à envoyer pour ce groupe.' }
+  // Laissé hors du fichier, un vacataire reprendrait chez Silae le montant
+  // de son mois précédent : on ne part pas sans lui.
+  if (aValider.length) {
+    return { error: `Validez d’abord : ${aValider.map((l) => l.salarie.nom).join(', ')} (missions validées, saisie pas encore validée). Sans ligne, Silae reprendrait leur montant du mois précédent.` }
+  }
   // Le net d'un vacataire est figé à la validation. Si un manager a validé
   // ou retiré une mission depuis, le fichier ne dirait plus la vérité.
   const bouge = retenues.filter((l) => {
@@ -342,16 +347,25 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
   // (ligne au code vide) : Net Paye le ressaisissait alors à la main, et en
   // novembre 2026 le net de Régis Philippeau a été saisi comme un brut. Le
   // mail et un récapitulatif joint le disent en toutes lettres.
+  // Chaque vacataire y figure, même à 0, avec ses heures : sans ligne,
+  // Silae reprend le mois précédent.
   const netVacataires = groupe === 'vacataires'
-    ? lignes.filter((x) => x.variable === 'net_vacataire').map((x) => ({ matricule: x.matricule, nom: x.nom, net: x.valeur }))
+    ? [...retenues, ...aZero]
+        .filter((l) => l.salarie.profil === 'vacataire')
+        .map((l) => {
+          const h = aZero.includes(l) ? { heures: 0, sansHoraire: 0 } : heuresDuMois(l)
+          return { matricule: l.salarie.matricule ?? '', nom: l.salarie.nom, net: aZero.includes(l) ? 0 : Math.round(l.netMissions * 100) / 100, ...h }
+        })
     : []
   if (netVacataires.length) {
     const n = (v: number) => v.toFixed(2).replace('.', ',')
     const champ = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
-    const corps = netVacataires.map((v) => [v.matricule, v.nom, n(v.net), 'NET À PAYER (pas un brut)'].map(champ).join(';'))
+    const corps = netVacataires.map((v) =>
+      [v.matricule, v.nom, n(v.net), n(v.heures), v.sansHoraire ? `${v.sansHoraire} mission(s) au forfait sans horaire, non comptée(s)` : '', 'NET À PAYER (pas un brut)'].map(champ).join(';')
+    )
     pieceRecap.push({
       name: `recapitulatif-net-vacataires-${mois}.csv`,
-      content: Buffer.from('\ufeff' + ['Matricule;Salarié;Net à payer (€);Nature', ...corps].join('\r\n') + '\r\n', 'utf8').toString('base64'),
+      content: Buffer.from('\ufeff' + ['Matricule;Salarié;Net à payer (€);Heures effectuées;Heures non connues;Nature', ...corps].join('\r\n') + '\r\n', 'utf8').toString('base64'),
     })
   }
   for (const email of adressesNetPaye(params.netpayeEmail)) {
@@ -366,7 +380,7 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
       manquants: manquants.map((m) => m.libelle),
       pieces: nomsPieces,
       transport: recap.length ? { salaries: recap.length, rembourse: Math.round(recap.reduce((t, r) => t + r.rembourse, 0) * 100) / 100 } : null,
-      netVacataires: netVacataires.map((v) => ({ nom: v.nom, net: v.net })),
+      netVacataires: netVacataires.map((v) => ({ nom: v.nom, net: v.net, heures: v.heures })),
     }),
     attachments: [{ name: fichier, content: Buffer.from('\ufeff' + csv, 'utf8').toString('base64') }, ...pieceRecap, ...jointes],
     template: 'social_netpaye',

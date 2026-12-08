@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getSessionUser } from '@/lib/auth'
-import { tableauDuMois } from '@/lib/social/donnees'
+import { contenuFichier, heuresDuMois, tableauDuMois } from '@/lib/social/donnees'
 import { gereLeSocial, lireParametres } from '@/lib/social/parametres'
 import { csvSilae, lignesSilae } from '@/lib/social/saisie'
 import type { GroupeSocial } from '@/lib/social/types'
@@ -21,9 +21,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'paramètres invalides' }, { status: 400 })
   }
   const { codes } = await lireParametres()
-  const lignes = (await tableauDuMois(mois, groupe))
-    .filter((l) => l.saisie.status === 'valide' || l.saisie.status === 'transmis')
-    .flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes))
+  // Le même fichier que celui qui part à Net Paye (vacataires à 0 compris),
+  // plus les lignes déjà transmises pour relire ce qui est parti.
+  const tableau = await tableauDuMois(mois, groupe)
+  const transmis = tableau
+    .filter((l) => l.saisie.status === 'transmis')
+    .flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes, { heures: heuresDuMois(l).heures }))
+  const lignes = [...transmis, ...contenuFichier(tableau, codes).lignes]
   return new NextResponse('﻿' + csvSilae(lignes), {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',

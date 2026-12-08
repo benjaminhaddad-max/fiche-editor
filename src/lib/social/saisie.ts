@@ -197,20 +197,21 @@ export const TRANSPORT_DANS_LE_FICHIER = false
 /**
  * Les lignes Silae d'une saisie validée (§7, phase 1 : Matricule / Code /
  * Valeur / Date début / Date fin). Le net des vacataires part en net :
- * c'est Silae qui reconstitue le brut. Aucun brut ne sort d'ici.
+ * c'est Silae qui reconstitue le brut. Aucun brut ne sort d'ici. Leur net
+ * et leurs heures partent chaque mois, même à 0.
  */
 export function lignesSilae(
   sal: Salarie,
   x: Saisie,
   netMissions: number,
   codes: CodesSilae,
-  opts: { transport?: boolean } = {}
+  opts: { transport?: boolean; heures?: number } = {}
 ): LigneSilae[] {
   const avecTransport = opts.transport ?? TRANSPORT_DANS_LE_FICHIER
   const mois = bornesMois(x.period)
   const out: LigneSilae[] = []
-  const pousser = (variable: VariableSilae, valeur: number, debut?: string | null, fin?: string | null) => {
-    if (!valeur) return
+  const pousser = (variable: VariableSilae, valeur: number, debut?: string | null, fin?: string | null, memeAZero = false) => {
+    if (!valeur && !memeAZero) return
     out.push({
       matricule: sal.matricule ?? '',
       nom: sal.nom,
@@ -231,7 +232,12 @@ export function lignesSilae(
   if (x.transport && avecTransport) pousser('transport', priseEnChargeTransport(x.transport_amount))
   if (x.mutuelle === 'dispense') pousser('mutuelle_dispense', 1)
   if (x.mutuelle === 'changement') pousser('mutuelle_changement', 1)
-  if (sal.profil === 'vacataire') pousser('net_vacataire', netMissions)
+  // Un vacataire a ses deux lignes chaque mois, même à 0 : sans ligne,
+  // Silae reprend le montant du mois précédent (Odile, Net Paye, 08/12/2026).
+  if (sal.profil === 'vacataire') {
+    pousser('net_vacataire', netMissions, null, null, true)
+    pousser('heures_vacataire', opts.heures ?? 0, null, null, true)
+  }
   return out
 }
 

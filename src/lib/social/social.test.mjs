@@ -102,7 +102,7 @@ test('les réglages partiels gardent le reste par défaut', () => {
 })
 
 const SAL = { providerId: 'p', userId: null, nom: 'Sofia Klai', email: null, telephone: null, profil: 'alternant', matricule: '00063', entree: null, sortie: null }
-const CODES = { conges_payes: '300', sans_solde: '632', arret_maladie: '100', heures_sup: '', transport: '', mutuelle_dispense: '', mutuelle_changement: '', net_vacataire: '' }
+const CODES = { conges_payes: '300', sans_solde: '632', arret_maladie: '100', heures_sup: '', transport: '', mutuelle_dispense: '', mutuelle_changement: '', net_vacataire: '', heures_vacataire: '' }
 
 test('contrôles : justificatif manquant, transport anormal, matricule', () => {
   const x = sa.lireSaisie({ status: 'a_valider', submitted_at: 'x', transport: true, transport_amount: 150 }, '2026-11')
@@ -152,8 +152,15 @@ test('transport : « Non » et abonnement annuel ne déclenchent aucune anomalie
 
 test('vacataire : le net des missions part en net, jamais de brut', () => {
   const x = sa.lireSaisie({ status: 'valide', submitted_at: 'x', nothing_to_report: true }, '2026-10')
-  const l = sa.lignesSilae({ ...SAL, profil: 'vacataire' }, x, 412.5, CODES)
-  assert.deepEqual(l.map((y) => [y.variable, y.valeur]), [['net_vacataire', 412.5]])
+  const l = sa.lignesSilae({ ...SAL, profil: 'vacataire' }, x, 412.5, CODES, { heures: 6.5 })
+  assert.deepEqual(l.map((y) => [y.variable, y.valeur]), [['net_vacataire', 412.5], ['heures_vacataire', 6.5]])
+})
+
+test('vacataire sans mission : une ligne explicite à 0, sinon Silae reprend le mois précédent', () => {
+  const x = sa.lireSaisie({ status: 'valide', submitted_at: 'x', nothing_to_report: true }, '2026-12')
+  const l = sa.lignesSilae({ ...SAL, profil: 'vacataire' }, x, 0, CODES)
+  assert.deepEqual(l.map((y) => [y.variable, y.valeur]), [['net_vacataire', 0], ['heures_vacataire', 0]])
+  assert.match(sa.csvSilae(l), /;0;01\/12\/2026;31\/12\/2026/)
 })
 
 test('rien à signaler : aucune ligne pour un fixe', () => {

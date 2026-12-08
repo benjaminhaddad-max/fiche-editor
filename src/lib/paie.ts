@@ -15,6 +15,11 @@ export interface LignePaie {
   quantity: number
   unit: number
   total: number
+  /**
+   * Les heures de la mission : la quantité d'une mission à l'heure, sinon
+   * l'écart entre l'heure de début et de fin. null : forfait sans horaire.
+   */
+  heures: number | null
   /** Pourcentage retiré du montant convenu, du fait du contrat. */
   abattement: number
   categorie: string
@@ -57,12 +62,24 @@ export const estAcquise = (status: string) =>
  *
  * `avecEnvoyees` rouvre ce qui est déjà parti, pour relire un mois clos.
  */
+/** Les heures d'une mission, quand on peut les connaître. */
+export function heuresMission(m: { pricing_type?: string | null; quantity: number; start_time?: string | null; end_time?: string | null }): number | null {
+  if (m.pricing_type === 'forfait_horaire') return Number(m.quantity)
+  if (m.start_time && m.end_time) {
+    const min = (t: string) => { const [h, mi] = t.split(':').map(Number); return h * 60 + (mi || 0) }
+    const d = min(m.end_time) - min(m.start_time)
+    if (d > 0) return Math.round((d / 60) * 100) / 100
+  }
+  return null
+}
+
 export async function lignesPaie(debut: string, fin: string, opts: { avecEnvoyees?: boolean } = {}): Promise<LignePaie[]> {
   const db = createServiceClient()
   let q = db
     .from('inv_missions')
     .select(
       `id, kind, detail, start_date, quantity, unit_amount_ht, total_ht, abatement_rate, status, payroll_batch_id, manager_id,
+       pricing_type, start_time, end_time,
        provider:inv_providers!inner(id, legal_name, employment_type),
        category:inv_categories(name),
        manager:inv_users!inv_missions_manager_id_fkey(full_name)`
@@ -88,6 +105,9 @@ export async function lignesPaie(debut: string, fin: string, opts: { avecEnvoyee
     status: string
     abatement_rate: number
     manager_id: string | null
+    pricing_type: string | null
+    start_time: string | null
+    end_time: string | null
     provider: { id: string; legal_name: string; employment_type: Employment }
     category: { name: string } | null
     manager: { full_name: string } | null
@@ -103,6 +123,7 @@ export async function lignesPaie(debut: string, fin: string, opts: { avecEnvoyee
       quantity: Number(m.quantity),
       unit: Number(m.unit_amount_ht),
       total: Number(m.total_ht),
+      heures: heuresMission(m),
       abattement: Number(m.abatement_rate ?? 0),
       categorie: m.category?.name ?? '—',
       manager: m.manager?.full_name ?? '—',
