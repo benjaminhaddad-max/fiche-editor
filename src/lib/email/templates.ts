@@ -950,7 +950,11 @@ export async function templates(brand?: BrandId) {
     pieces: string[]
     transport?: { salaries: number; rembourse: number } | null
     /** Vacataires : le net à payer de chacun, à ne jamais saisir comme un brut. */
-    netVacataires?: { nom: string; net: number; heures?: number }[]
+    netVacataires?: { nom: string; net: number; heures?: number; quantite?: number; unite?: string; tauxBrut?: number; brut?: number }[]
+    /** Réglé : les vacataires partent en quantité × taux brut, calculés depuis leur net. */
+    tauxCotisations?: number | null
+    /** Nombre de relevés de vacations joints, à faire signer. */
+    releves?: number
   }) => ({
     subject: `${m.company.name} — éléments variables de ${p.label} (${p.groupe})`,
     html: layout(m,
@@ -958,11 +962,13 @@ export async function templates(brand?: BrandId) {
       `<p style="margin:0 0 12px;">Bonjour ${p.nom},</p>
        <p style="margin:0 0 12px;">Vous trouverez en pièce jointe le fichier d’import Silae des éléments variables de ${p.label} — ${p.groupe.toLowerCase()} : ${p.salaries} salarié(s), ${p.lignes} ligne(s), au format Matricule / Code / Valeur / Date début / Date fin. Toutes les lignes ont été validées par l’équipe paie.</p>
        ${p.manquants.length ? `<p style="margin:0 0 12px;color:#9a3412;">Code Silae encore à nous indiquer, laissé vide dans le fichier : ${p.manquants.join(', ')}.</p>` : ''}
-       ${p.netVacataires?.length ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires : montants NETS À PAYER, pas des bruts.</strong> Le brut est à reconstituer dans Silae pour que le salarié touche exactement ce net. Chaque vacataire a sa ligne, même à 0 € : sans ligne, Silae reprendrait le montant du mois précédent. Récapitulatif joint (recapitulatif-net-vacataires), avec les heures.</p>
+       ${p.netVacataires?.length && p.tauxCotisations != null ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires : quantité × taux brut.</strong> Le taux brut est calculé à partir du net que le vacataire doit toucher, avec ${String(p.tauxCotisations).replace('.', ',')} % de cotisations salariales : brut × (1 − ${String(p.tauxCotisations).replace('.', ',')} %) redonne ce net au centime. Si Silae applique un autre taux, merci de nous le dire avant l’édition des bulletins : le net à payer, lui, ne doit pas changer. Chaque vacataire a ses lignes, même à 0 : sans ligne, Silae reprendrait le mois précédent. Récapitulatif joint (recapitulatif-brut-vacataires)${p.releves ? `, et ${p.releves} relevé(s) de vacations à signer` : ''}.</p>
+       <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.netVacataires.map((v) => `<li>${v.nom} : ${v.quantite != null ? `${String(v.quantite).replace('.', ',')} ${v.unite ?? ''} × ${(v.tauxBrut ?? 0).toFixed(4).replace('.', ',')} € = ${(v.brut ?? 0).toFixed(2).replace('.', ',')} € brut · ` : ''}<strong>${v.net.toFixed(2).replace('.', ',')} € net à payer</strong>${v.heures != null ? ` · ${String(v.heures).replace('.', ',')} h` : ''}</li>`).join('')}</ul>` : ''}
+       ${p.netVacataires?.length && p.tauxCotisations == null ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires : montants NETS À PAYER, pas des bruts.</strong> Le brut est à reconstituer dans Silae pour que le salarié touche exactement ce net. Chaque vacataire a sa ligne, même à 0 € : sans ligne, Silae reprendrait le montant du mois précédent. Récapitulatif joint (recapitulatif-net-vacataires), avec les heures.</p>
        <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.netVacataires.map((v) => `<li>${v.nom} : <strong>${v.net.toFixed(2).replace('.', ',')} € net à payer</strong>${v.heures != null ? ` · ${String(v.heures).replace('.', ',')} h` : ''}</li>`).join('')}</ul>` : ''}
        ${p.transport ? `<p style="margin:0 0 12px;"><strong>Transport à saisir à la main</strong> : il n’est pas dans le fichier d’import (code Silae en attente). Le récapitulatif joint donne, pour ${p.transport.salaries} salarié(s), l’abonnement et le montant remboursé à 50 % (${p.transport.rembourse.toFixed(2).replace('.', ',')} € au total), avec les justificatifs.</p>` : ''}
        ${p.pieces.length ? `<p style="margin:0 0 6px;">Justificatifs joints :</p><ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.pieces.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
-       <p style="margin:0;">Les montants des vacataires sont des nets : le brut est à reconstituer dans Silae.</p>`
+       ${p.netVacataires?.length && p.tauxCotisations != null ? '<p style="margin:0;">Le net à payer de chaque vacataire est celui du récapitulatif : c’est lui qui fait foi.</p>' : '<p style="margin:0;">Les montants des vacataires sont des nets : le brut est à reconstituer dans Silae.</p>'}`
     ),
   }),
 

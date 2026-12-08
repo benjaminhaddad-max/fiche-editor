@@ -11,7 +11,9 @@ import { INVOICE_BUCKET } from '@/lib/invoice/store'
 import { ouvrirIdentite } from '@/lib/personnes'
 import { createServiceClient } from '@/lib/supabase/service'
 import { completerCalendrier } from '@/lib/social/calendrier'
-import { contenuFichier, heuresDuMois, ligneDuSalarie, tableauDuMois, type LigneSocial } from '@/lib/social/donnees'
+import { contenuFichier, heuresDuMois, ligneDuSalarie, paireDuVacataire, tableauDuMois, type LigneSocial } from '@/lib/social/donnees'
+import { releveDe } from '@/lib/social/releve-donnees'
+import { UNITE_LABEL } from '@/lib/social/brut'
 import { lignesImport, lireCsv, lireXlsx } from '@/lib/social/fichier'
 import { lireConges, lireHeuresSup, SchemaFormulaire } from '@/lib/social/formulaire'
 import { importerSalaries, type ResultatImport } from '@/lib/social/import'
@@ -276,9 +278,9 @@ export async function relancerSalaries(_p: Resultat, fd: FormData): Promise<Resu
  * validées. Les codes manquants restent vides et sont signalés.
  */
 async function fichierDuMois(mois: string, groupe: GroupeSocial) {
-  const { codes } = await lireParametres()
+  const { codes, tauxCotisationsVacataires } = await lireParametres()
   const tableau = await tableauDuMois(mois, groupe)
-  const { retenues, aZero, aValider, lignes } = contenuFichier(tableau, codes)
+  const { retenues, aZero, aValider, lignes } = contenuFichier(tableau, codes, tauxCotisationsVacataires)
   return { tableau, retenues, aZero, aValider, lignes, csv: csvSilae(lignes), manquants: codesManquants(lignes) }
 }
 
@@ -296,6 +298,7 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
   const params = await lireParametres()
   if (!params.netpayeEmail) return { error: 'Renseignez d’abord l’adresse de Net Paye dans Paramètres.' }
   const { tableau, retenues, aZero, aValider, lignes, csv, manquants } = await fichierDuMois(mois, groupe)
+  const taux = params.tauxCotisationsVacataires
   if (!retenues.length) return { error: 'Aucune saisie validée à envoyer pour ce groupe.' }
   // Laissé hors du fichier, un vacataire reprendrait chez Silae le montant
   // de son mois précédent : on ne part pas sans lui.
@@ -353,20 +356,37 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
     ? [...retenues, ...aZero]
         .filter((l) => l.salarie.profil === 'vacataire')
         .map((l) => {
-          const h = aZero.includes(l) ? { heures: 0, sansHoraire: 0 } : heuresDuMois(l)
-          return { matricule: l.salarie.matricule ?? '', nom: l.salarie.nom, net: aZero.includes(l) ? 0 : Math.round(l.netMissions * 100) / 100, ...h }
+          const zero = aZero.includes(l)
+          const h = zero ? { heures: 0, sansHoraire: 0 } : heuresDuMois(l)
+          const paire = paireDuVacataire(l, taux, zero ? 0 : l.netMissions)
+          return { matricule: l.salarie.matricule ?? '', nom: l.salarie.nom, net: zero ? 0 : Math.round(l.netMissions * 100) / 100, ...h, paire }
         })
     : []
   if (netVacataires.length) {
-    const n = (v: number) => v.toFixed(2).replace('.', ',')
+    const n = (v: number, d = 2) => v.toFixed(d).replace('.', ',')
     const champ = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
-    const corps = netVacataires.map((v) =>
-      [v.matricule, v.nom, n(v.net), n(v.heures), v.sansHoraire ? `${v.sansHoraire} mission(s) au forfait sans horaire, non comptée(s)` : '', 'NET À PAYER (pas un brut)'].map(champ).join(';')
-    )
-    pieceRecap.push({
-      name: `recapitulatif-net-vacataires-${mois}.csv`,
-      content: Buffer.from('\ufeff' + ['Matricule;Salarié;Net à payer (€);Heures effectuées;Heures non connues;Nature', ...corps].join('\r\n') + '\r\n', 'utf8').toString('base64'),
+    const tete = taux == null
+      ? 'Matricule;Salarié;Net à payer (€);Heures effectuées;Heures non connues;Nature'
+      : 'Matricule;Salarié;Quantité;Unité;Taux brut (€);Brut (€);Net à payer (€);Heures effectuées;Heures non connues;Nature'
+    const corps = netVacataires.map((v) => {
+      const sans = v.sansHoraire ? `${v.sansHoraire} mission(s) au forfait sans horaire, non comptée(s)` : ''
+      const ligne = v.paire
+        ? [v.matricule, v.nom, n(v.paire.quantite), UNITE_LABEL[v.paire.unite], n(v.paire.tauxBrut, 4), n(v.paire.brut), n(v.net), n(v.heures), sans, `quantité × taux brut ; net de contrôle à ${n(taux ?? 0)} % de cotisations`]
+        : [v.matricule, v.nom, n(v.net), n(v.heures), sans, 'NET À PAYER (pas un brut)']
+      return ligne.map(champ).join(';')
     })
+    pieceRecap.push({
+      name: `recapitulatif-${taux == null ? 'net' : 'brut'}-vacataires-${mois}.csv`,
+      content: Buffer.from('\ufeff' + [tete, ...corps].join('\r\n') + '\r\n', 'utf8').toString('base64'),
+    })
+  }
+  // Le relevé à signer de chaque vacataire payé ce mois-ci (demande de Shirel).
+  const releves: { name: string; content: string }[] = []
+  if (groupe === 'vacataires' && taux != null) {
+    for (const l of retenues.filter((x) => x.salarie.profil === 'vacataire' && x.netMissions > 0)) {
+      const r = await releveDe(l, mois, taux)
+      releves.push({ name: r.nom, content: r.pdf.toString('base64') })
+    }
   }
   for (const email of adressesNetPaye(params.netpayeEmail)) {
   await deliver({
@@ -380,9 +400,16 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
       manquants: manquants.map((m) => m.libelle),
       pieces: nomsPieces,
       transport: recap.length ? { salaries: recap.length, rembourse: Math.round(recap.reduce((t, r) => t + r.rembourse, 0) * 100) / 100 } : null,
-      netVacataires: netVacataires.map((v) => ({ nom: v.nom, net: v.net, heures: v.heures })),
+      netVacataires: netVacataires.map((v) => ({
+        nom: v.nom,
+        net: v.net,
+        heures: v.heures,
+        ...(v.paire ? { quantite: v.paire.quantite, unite: UNITE_LABEL[v.paire.unite], tauxBrut: v.paire.tauxBrut, brut: v.paire.brut } : {}),
+      })),
+      tauxCotisations: taux,
+      releves: releves.length,
     }),
-    attachments: [{ name: fichier, content: Buffer.from('\ufeff' + csv, 'utf8').toString('base64') }, ...pieceRecap, ...jointes],
+    attachments: [{ name: fichier, content: Buffer.from('\ufeff' + csv, 'utf8').toString('base64') }, ...pieceRecap, ...releves, ...jointes],
     template: 'social_netpaye',
     entityType: 'user',
     entityId: user.id,
@@ -646,6 +673,10 @@ export async function enregistrerParametres(_p: Resultat, fd: FormData): Promise
   const netpayeEmail = adressesNetPaye(String(g('netpaye_email') ?? '')).join(', ')
   const adresses = adressesNetPaye(netpayeEmail)
   if (adresses.some((a) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a))) return { error: 'Une adresse de Net Paye est invalide (séparez-les par une virgule).' }
+  const tauxTexte = String(g('vacataire_taux_cotisations') ?? '').trim().replace(',', '.').replace('%', '').trim()
+  const tauxCotisationsVacataires = tauxTexte === '' ? null : Number(tauxTexte)
+  if (tauxCotisationsVacataires !== null && !(Number.isFinite(tauxCotisationsVacataires) && tauxCotisationsVacataires >= 0 && tauxCotisationsVacataires < 100))
+    return { error: 'Le taux de cotisations des vacataires doit être un pourcentage entre 0 et 100 (ou vide).' }
   const equipe = String(g('equipe') ?? '')
     .split(/[\s,;]+/)
     .map((x) => x.trim().toLowerCase())
@@ -657,12 +688,13 @@ export async function enregistrerParametres(_p: Resultat, fd: FormData): Promise
       codes,
       netpayeEmail,
       netpayeNom: String(g('netpaye_nom') ?? '').trim(),
+      tauxCotisationsVacataires: tauxCotisationsVacataires === null ? null : Math.round(tauxCotisationsVacataires * 10000) / 10000,
       ...(user.role === 'admin' && equipe.length ? { equipe } : {}),
     },
     user.id
   )
   if (err) return { error: err }
-  await logAudit(null, { actorId: user.id, entityType: 'user', entityId: user.id, action: 'social_parametres', payload: { calendrier, codes, netpayeEmail } })
+  await logAudit(null, { actorId: user.id, entityType: 'user', entityId: user.id, action: 'social_parametres', payload: { calendrier, codes, netpayeEmail, tauxCotisationsVacataires } })
   revalidatePath('/social')
   return { success: 'Paramètres enregistrés.' }
 }

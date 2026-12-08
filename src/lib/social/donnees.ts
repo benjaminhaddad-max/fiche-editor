@@ -6,6 +6,7 @@ import { comptePartage } from './exceptions'
 import { maintenantParis } from './calendrier'
 import { controler, lignesSilae, lireSaisie, type Anomalie, type LigneSilae, type Salarie, type Saisie } from './saisie'
 import type { CodesSilae } from './parametres'
+import { lignesReleve, paireSilae, type MissionBrut, type PaireSilae } from './brut'
 import { groupeDuProfil, type GroupeSocial, type ProfilSocial } from './types'
 
 export const COLONNES_FICHE =
@@ -175,7 +176,27 @@ export function heuresDuMois(l: Pick<LigneSocial, 'missions'>): { heures: number
  * pas bloque l'envoi : le laisser dehors, c'est lui faire reprendre son
  * mois précédent ; l'envoyer à 0, c'est ne pas le payer.
  */
-export function contenuFichier(tableau: LigneSocial[], codes: CodesSilae): {
+/** Les missions acquises d'un vacataire, sous la forme qu'attend le calcul du brut. */
+export function missionsBrut(l: Pick<LigneSocial, 'missions'>): MissionBrut[] {
+  return l.missions
+    .filter((m) => estAcquise(m.status))
+    .map((m) => ({ date: m.date, detail: m.detail, quantity: m.quantity, total: m.total, heures: m.heures }))
+}
+
+/** La paire quantité × taux brut d'un vacataire, ou null tant que le taux de cotisations n'est pas réglé. */
+export function paireDuVacataire(l: LigneSocial, tauxCotisations: number | null, net = l.netMissions): PaireSilae | null {
+  if (tauxCotisations == null || l.salarie.profil !== 'vacataire') return null
+  return paireSilae(net > 0 ? missionsBrut(l) : [], Math.max(net, 0), tauxCotisations)
+}
+
+/** Le relevé mensuel d'un vacataire : chaque mission, son taux brut, son brut, son net. */
+export function releveDuVacataire(l: LigneSocial, tauxCotisations: number) {
+  const missions = missionsBrut(l)
+  const { lignes, brut } = lignesReleve(missions, l.netMissions, tauxCotisations)
+  return { lignes, brut, net: l.netMissions, paire: paireSilae(missions, l.netMissions, tauxCotisations), heures: heuresDuMois(l) }
+}
+
+export function contenuFichier(tableau: LigneSocial[], codes: CodesSilae, tauxCotisations: number | null = null): {
   retenues: LigneSocial[]
   aZero: LigneSocial[]
   aValider: LigneSocial[]
@@ -188,8 +209,12 @@ export function contenuFichier(tableau: LigneSocial[], codes: CodesSilae): {
   const aZero = vacatairesHors.filter((l) => l.netEnCours <= 0)
   const aValider = vacatairesHors.filter((l) => l.netEnCours > 0)
   const lignes = [
-    ...retenues.flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes, { heures: heuresDuMois(l).heures })),
-    ...aZero.flatMap((l) => lignesSilae(l.salarie, { ...l.saisie, nothing_to_report: true }, 0, codes, { heures: 0 })),
+    ...retenues.flatMap((l) =>
+      lignesSilae(l.salarie, l.saisie, l.netMissions, codes, { heures: heuresDuMois(l).heures, paire: paireDuVacataire(l, tauxCotisations) })
+    ),
+    ...aZero.flatMap((l) =>
+      lignesSilae(l.salarie, { ...l.saisie, nothing_to_report: true }, 0, codes, { heures: 0, paire: paireDuVacataire(l, tauxCotisations, 0) })
+    ),
   ]
   return { retenues, aZero, aValider, lignes }
 }

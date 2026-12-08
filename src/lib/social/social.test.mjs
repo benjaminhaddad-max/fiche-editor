@@ -20,11 +20,13 @@ urls.calendrier = charger('./calendrier.ts', { '@/lib/cycle': urls.cycle })
 urls.jours = charger('./jours.ts', { '@/lib/cycle': urls.cycle })
 urls.saisie = charger('./saisie.ts', { './types': urls.types, './jours': urls.jours })
 urls.fichier = charger('./fichier.ts')
+urls.brut = charger('./brut.ts')
 
 const cal = await import(urls.calendrier)
 const sa = await import(urls.saisie)
 const fi = await import(urls.fichier)
 const jo = await import(urls.jours)
+const br = await import(urls.brut)
 const C = cal.CALENDRIER_DEFAUT
 
 test('fixes de novembre 2026 : le 25 est un mercredi, rien ne bouge', () => {
@@ -102,7 +104,7 @@ test('les réglages partiels gardent le reste par défaut', () => {
 })
 
 const SAL = { providerId: 'p', userId: null, nom: 'Sofia Klai', email: null, telephone: null, profil: 'alternant', matricule: '00063', entree: null, sortie: null }
-const CODES = { conges_payes: '300', sans_solde: '632', arret_maladie: '100', heures_sup: '', transport: '', mutuelle_dispense: '', mutuelle_changement: '', net_vacataire: '', heures_vacataire: '' }
+const CODES = { conges_payes: '300', sans_solde: '632', arret_maladie: '100', heures_sup: '', transport: '', mutuelle_dispense: '', mutuelle_changement: '', net_vacataire: '', heures_vacataire: '', quantite_vacataire: 'Q', taux_brut_vacataire: 'T' }
 
 test('contrôles : justificatif manquant, transport anormal, matricule', () => {
   const x = sa.lireSaisie({ status: 'a_valider', submitted_at: 'x', transport: true, transport_amount: 150 }, '2026-11')
@@ -161,6 +163,52 @@ test('vacataire sans mission : une ligne explicite à 0, sinon Silae reprend le 
   const l = sa.lignesSilae({ ...SAL, profil: 'vacataire' }, x, 0, CODES)
   assert.deepEqual(l.map((y) => [y.variable, y.valeur]), [['net_vacataire', 0], ['heures_vacataire', 0]])
   assert.match(sa.csvSilae(l), /;0;01\/12\/2026;31\/12\/2026/)
+})
+
+// Novembre 2026 (Shirel, 08/12) : quantité × taux brut, calculés depuis le
+// net de la plateforme, doivent le redonner au centime.
+const M = (detail, quantity, total, heures = null) => ({ date: '2026-11-15', detail, quantity, total, heures })
+const NOVEMBRE = {
+  'Danial 1 222,13': [M('Régularisation', 1, 33.33), M('Révision', 1, 56), M('CB UPC', 5.5, 52.8, 5.5), M('IA', 1, 56), M('Salon', 1, 96), M('Poly', 1, 40), M('USPN', 1, 112), M('Demi USPN', 1, 56), M('JPO', 1, 120), M('Secrétariat', 5, 600)],
+  'Régis 2 116': [M('Décompte', 1, 2116)],
+  'Sarah 775': [M('Prép.', 3, 75, 3), M('Séance', 2, 100, 2), M('Séance', 4, 200, 4), M('Prép.', 3, 75, 3), M('Forum', 1, 25), M('Séance', 4, 200, 4), M('Séance', 2, 100, 2)],
+  'Mhaude 40,80': [M('Surveillance CB', 4.25, 40.8, 4.25)],
+}
+
+test('brut depuis le net : chaque net de novembre retombe au centime, quel que soit le taux', () => {
+  for (const taux of [20.82, 21.5, 22, 9.7, 0]) {
+    for (const [qui, ms] of Object.entries(NOVEMBRE)) {
+      const net = Math.round(ms.reduce((t, m) => t + m.total, 0) * 100) / 100
+      const p = br.paireSilae(ms, net, taux)
+      const brutSilae = Math.round(p.quantite * p.tauxBrut * 100) / 100
+      assert.equal(brutSilae, p.brut, `${qui} à ${taux} % : quantité × taux`)
+      assert.equal(br.netDepuisBrut(brutSilae, taux), net, `${qui} à ${taux} % : net`)
+      const r = br.lignesReleve(ms, net, taux)
+      assert.equal(Math.round(r.lignes.reduce((t, l) => t + l.brut, 0) * 100) / 100, p.brut, `${qui} : relevé`)
+    }
+  }
+})
+
+test('brut depuis le net : les heures servent de quantité quand toutes les missions en ont', () => {
+  const p = br.paireSilae(NOVEMBRE['Mhaude 40,80'], 40.8, 20.82)
+  assert.deepEqual([p.quantite, p.unite, p.tauxBrut, p.brut], [4.25, 'heure', 12.1247, 51.53])
+  assert.equal(br.paireSilae(NOVEMBRE['Danial 1 222,13'], 1222.13, 20.82).unite, 'forfait')
+  // Le taux du contrat de Mhaude (12,6295 € brut) redonne bien 10 € net à 20,82 %.
+  assert.equal(br.netDepuisBrut(12.6295, 20.82), 10)
+})
+
+test('brut depuis le net : aucun écart sur des milliers de montants', () => {
+  for (let t = 0; t < 60; t += 0.73) for (let c = 1; c < 500000; c += 197) assert.equal(br.netDepuisBrut(br.brutDepuisNet(c / 100, t), t), c / 100)
+})
+
+test('vacataire avec taux réglé : quantité et taux brut remplacent le net', () => {
+  const x = sa.lireSaisie({ status: 'valide', submitted_at: 'x', nothing_to_report: true }, '2026-11')
+  const paire = br.paireSilae(NOVEMBRE['Mhaude 40,80'], 40.8, 20.82)
+  const l = sa.lignesSilae({ ...SAL, profil: 'vacataire' }, x, 40.8, CODES, { heures: 4.25, paire })
+  assert.deepEqual(l.map((y) => [y.variable, y.code, y.valeur]), [['quantite_vacataire', 'Q', 4.25], ['taux_brut_vacataire', 'T', 12.1247], ['heures_vacataire', '', 4.25]])
+  assert.match(sa.csvSilae(l), /;T;12,1247;/)
+  const zero = sa.lignesSilae({ ...SAL, profil: 'vacataire' }, x, 0, CODES, { heures: 0, paire: br.paireSilae([], 0, 20.82) })
+  assert.deepEqual(zero.map((y) => [y.variable, y.valeur]), [['quantite_vacataire', 0], ['taux_brut_vacataire', 0], ['heures_vacataire', 0]])
 })
 
 test('rien à signaler : aucune ligne pour un fixe', () => {

@@ -5,6 +5,7 @@
  */
 
 import type { CodesSilae } from './parametres'
+import type { PaireSilae } from './brut'
 import type { EtatDispense } from './dispense'
 import { periodesDeLigne, type PeriodeConge } from './jours'
 import {
@@ -196,28 +197,30 @@ export const TRANSPORT_DANS_LE_FICHIER = false
 
 /**
  * Les lignes Silae d'une saisie validée (§7, phase 1 : Matricule / Code /
- * Valeur / Date début / Date fin). Le net des vacataires part en net :
- * c'est Silae qui reconstitue le brut. Aucun brut ne sort d'ici. Leur net
- * et leurs heures partent chaque mois, même à 0.
+ * Valeur / Date début / Date fin). Le net des vacataires part en net et
+ * Silae reconstitue le brut, sauf quand une paire quantité × taux brut est
+ * donnée : elle remplace alors le net. Leurs lignes partent chaque mois,
+ * même à 0.
  */
 export function lignesSilae(
   sal: Salarie,
   x: Saisie,
   netMissions: number,
   codes: CodesSilae,
-  opts: { transport?: boolean; heures?: number } = {}
+  opts: { transport?: boolean; heures?: number; paire?: PaireSilae | null } = {}
 ): LigneSilae[] {
   const avecTransport = opts.transport ?? TRANSPORT_DANS_LE_FICHIER
   const mois = bornesMois(x.period)
   const out: LigneSilae[] = []
-  const pousser = (variable: VariableSilae, valeur: number, debut?: string | null, fin?: string | null, memeAZero = false) => {
+  const pousser = (variable: VariableSilae, valeur: number, debut?: string | null, fin?: string | null, memeAZero = false, decimales = 2) => {
     if (!valeur && !memeAZero) return
+    const p = 10 ** decimales
     out.push({
       matricule: sal.matricule ?? '',
       nom: sal.nom,
       variable,
       code: codes[variable] ?? '',
-      valeur: Math.round(valeur * 100) / 100,
+      valeur: Math.round(valeur * p) / p,
       debut: debut || mois.debut,
       fin: fin || debut || mois.fin,
     })
@@ -234,8 +237,15 @@ export function lignesSilae(
   if (x.mutuelle === 'changement') pousser('mutuelle_changement', 1)
   // Un vacataire a ses deux lignes chaque mois, même à 0 : sans ligne,
   // Silae reprend le montant du mois précédent (Odile, Net Paye, 08/12/2026).
+  // Avec un taux de cotisations réglé, Net Paye reçoit quantité × taux brut
+  // (demande de Shirel, 08/12/2026) ; ils redonnent le net au centime (brut.ts).
   if (sal.profil === 'vacataire') {
-    pousser('net_vacataire', netMissions, null, null, true)
+    if (opts.paire) {
+      pousser('quantite_vacataire', opts.paire.quantite, null, null, true)
+      pousser('taux_brut_vacataire', opts.paire.tauxBrut, null, null, true, 4)
+    } else {
+      pousser('net_vacataire', netMissions, null, null, true)
+    }
     pousser('heures_vacataire', opts.heures ?? 0, null, null, true)
   }
   return out

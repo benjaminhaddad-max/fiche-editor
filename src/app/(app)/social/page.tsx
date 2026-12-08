@@ -32,7 +32,7 @@ export default async function SocialPage({ searchParams }: { searchParams: Promi
   const calendrier = etapes(groupe, mois, params.calendrier)
   const compte = (s: string) => lignes.filter((l) => l.saisie.status === s).length
   const validees = lignes.filter((l) => l.saisie.status === 'valide')
-  const manquants = codesManquants(contenuFichier(lignes, params.codes).lignes)
+  const manquants = codesManquants(contenuFichier(lignes, params.codes, params.tauxCotisationsVacataires).lignes)
   const url = (m: string, g: GroupeSocial = groupe) => `/social?groupe=${g}&mois=${m}`
 
   return (
