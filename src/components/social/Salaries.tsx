@@ -124,6 +124,20 @@ export function LigneSalarie({ s }: { s: Salarie }) {
         <SubmitButton size="sm" variant="secondary" pendingLabel="…">
           Enregistrer
         </SubmitButton>
+        {s.profil === 'vacataire' && (
+          <div className="sm:col-span-full sm:max-w-xs">
+            <Input
+              id={`c-${s.providerId}`}
+              name="taux_cotisations"
+              label="Cotisations salariales, net → brut (%)"
+              type="text"
+              inputMode="decimal"
+              defaultValue={s.tauxCotisations == null ? '' : String(s.tauxCotisations).replace('.', ',')}
+              placeholder="à obtenir de Net Paye"
+              hint="Propre à ce vacataire (cadre ou non-cadre). Vide : son net part tel quel et Silae reconstitue le brut."
+            />
+          </div>
+        )}
       </form>
       {!s.userId && !s.sansRelance && (
         <form action={acces} className="flex flex-wrap items-end gap-2">

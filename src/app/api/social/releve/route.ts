@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getSessionUser } from '@/lib/auth'
 import { ligneDuSalarie } from '@/lib/social/donnees'
-import { gereLeSocial, lireParametres } from '@/lib/social/parametres'
+import { gereLeSocial } from '@/lib/social/parametres'
 import { releveDe } from '@/lib/social/releve-donnees'
 
 /**
@@ -17,10 +17,10 @@ export async function GET(request: Request) {
   if (!/^\d{4}-\d{2}$/.test(mois) || !/^[0-9a-f-]{36}$/i.test(provider)) {
     return NextResponse.json({ error: 'paramètres invalides' }, { status: 400 })
   }
-  const { tauxCotisationsVacataires: taux } = await lireParametres()
-  if (taux == null) return NextResponse.json({ error: 'Taux de cotisations des vacataires non réglé (Espace Social → Paramètres).' }, { status: 409 })
   const l = await ligneDuSalarie(provider, mois)
   if (!l || l.salarie.profil !== 'vacataire') return NextResponse.json({ error: 'vacataire introuvable ce mois-ci' }, { status: 404 })
+  const taux = l.salarie.tauxCotisations ?? null
+  if (taux == null) return NextResponse.json({ error: 'Taux de cotisations de ce vacataire non réglé (Espace Social → Salariés).' }, { status: 409 })
   const { nom, pdf } = await releveDe(l, mois, taux)
   return new NextResponse(new Uint8Array(pdf), {
     headers: {

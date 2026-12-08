@@ -39,13 +39,6 @@ export interface ParametresSocial {
   /** Qui reçoit le fichier chez Net Paye : une ou plusieurs adresses séparées par une virgule. Vide : l'envoi ne part pas. */
   netpayeEmail: string
   netpayeNom: string
-  /**
-   * Taux de cotisations salariales des vacataires, en % (net = brut × (1 − taux)).
-   * Seuls Net Paye et Silae le connaissent. Vide : le net part tel quel et
-   * Silae reconstitue le brut. Réglé : Net Paye reçoit quantité × taux brut,
-   * calculés pour redonner au centime le net de la plateforme (brut.ts).
-   */
-  tauxCotisationsVacataires: number | null
 }
 
 /** Les adresses de Net Paye : séparées par virgule, point-virgule ou espace ; « ＠ » pleine largeur corrigé. */
@@ -75,10 +68,6 @@ export async function lireParametres(): Promise<ParametresSocial> {
     equipe: equipe.length ? equipe : marque.payrollContact ? [marque.payrollContact.email] : [],
     netpayeEmail: (data?.netpaye_email as string | null) ?? '',
     netpayeNom: (data?.netpaye_nom as string | null) ?? 'Net Paye',
-    tauxCotisationsVacataires:
-      data?.vacataire_taux_cotisations === null || data?.vacataire_taux_cotisations === undefined
-        ? null
-        : Number(data.vacataire_taux_cotisations),
   }
 }
 
@@ -93,7 +82,6 @@ export async function ecrireParametres(p: Partial<ParametresSocial>, par: string
   if (p.equipe) ligne.equipe = p.equipe
   if (p.netpayeEmail !== undefined) ligne.netpaye_email = p.netpayeEmail || null
   if (p.netpayeNom !== undefined) ligne.netpaye_nom = p.netpayeNom || null
-  if (p.tauxCotisationsVacataires !== undefined) ligne.vacataire_taux_cotisations = p.tauxCotisationsVacataires
   const { error } = await createServiceClient().from('inv_social_settings').upsert(ligne, { onConflict: 'brand' })
   return error ? error.message : null
 }

@@ -107,8 +107,8 @@ export const VARIABLES: { cle: VariableSilae; libelle: string; valeur: string }[
   { cle: 'transport', libelle: 'Transport (prise en charge 50 %)', valeur: 'montant remboursé' },
   { cle: 'mutuelle_dispense', libelle: 'Mutuelle — dispense', valeur: '1' },
   { cle: 'mutuelle_changement', libelle: 'Mutuelle — changement de situation', valeur: '1' },
-  { cle: 'net_vacataire', libelle: 'Net vacataires (missions)', valeur: 'montant net, Silae reconstitue le brut ; une ligne chaque mois, même à 0. Ne sert que tant que le taux de cotisations des vacataires est vide' },
+  { cle: 'net_vacataire', libelle: 'Net vacataires (missions)', valeur: 'montant net, Silae reconstitue le brut ; une ligne chaque mois, même à 0. Sert pour chaque vacataire dont le taux de cotisations est vide' },
   { cle: 'heures_vacataire', libelle: 'Heures effectuées (vacataires)', valeur: 'nombre d’heures du mois, même à 0' },
-  { cle: 'quantite_vacataire', libelle: 'Quantité vacataires (heures, vacations ou forfait)', valeur: 'quantité du mois, même à 0 ; sert dès que le taux de cotisations est réglé' },
+  { cle: 'quantite_vacataire', libelle: 'Quantité vacataires (heures, vacations ou forfait)', valeur: 'quantité du mois, même à 0 ; sert pour chaque vacataire dont le taux de cotisations est réglé (sur sa fiche)' },
   { cle: 'taux_brut_vacataire', libelle: 'Taux brut unitaire vacataires', valeur: 'taux brut à 4 décimales, calculé depuis le net versé : quantité × taux redonne le net au centime' },
 ]

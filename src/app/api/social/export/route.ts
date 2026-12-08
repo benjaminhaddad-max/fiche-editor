@@ -20,14 +20,14 @@ export async function GET(request: Request) {
   if (!/^\d{4}-\d{2}$/.test(mois) || !['fixes', 'vacataires'].includes(groupe)) {
     return NextResponse.json({ error: 'paramètres invalides' }, { status: 400 })
   }
-  const { codes, tauxCotisationsVacataires: taux } = await lireParametres()
+  const { codes } = await lireParametres()
   // Le même fichier que celui qui part à Net Paye (vacataires à 0 compris),
   // plus les lignes déjà transmises pour relire ce qui est parti.
   const tableau = await tableauDuMois(mois, groupe)
   const transmis = tableau
     .filter((l) => l.saisie.status === 'transmis')
-    .flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes, { heures: heuresDuMois(l).heures, paire: paireDuVacataire(l, taux) }))
-  const lignes = [...transmis, ...contenuFichier(tableau, codes, taux).lignes]
+    .flatMap((l) => lignesSilae(l.salarie, l.saisie, l.netMissions, codes, { heures: heuresDuMois(l).heures, paire: paireDuVacataire(l) }))
+  const lignes = [...transmis, ...contenuFichier(tableau, codes).lignes]
   return new NextResponse('﻿' + csvSilae(lignes), {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',

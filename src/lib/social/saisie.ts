@@ -34,6 +34,11 @@ export interface Salarie {
   sansRelance?: boolean
   /** Compte partagé voulu : qui remplit pour lui (voir exceptions.ts). */
   declarant?: string | null
+  /**
+   * Vacataires : taux de cotisations salariales en % (net = brut × (1 − taux)),
+   * propre à chacun (cadre ou non-cadre). Vide : le net part tel quel.
+   */
+  tauxCotisations?: number | null
 }
 
 export interface Saisie {

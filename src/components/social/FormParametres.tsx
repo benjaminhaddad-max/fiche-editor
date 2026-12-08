@@ -117,27 +117,6 @@ export function FormParametres({ p, admin }: { p: ParametresSocial; admin: boole
         </div>
       </Card>
 
-      <Card className="p-5">
-        <h2 className="font-semibold text-navy">Vacataires : du net au brut</h2>
-        <p className="mb-4 mt-1 text-xs text-muted">
-          Le net versé ne change pas : c’est celui de la plateforme (montant convenu, abattement retiré). Avec un taux réglé,
-          Net Paye reçoit une quantité × un taux brut calculés depuis ce net, qui le redonnent au centime
-          (net = brut × (1 − taux)), et un relevé à signer par vacataire. Ce taux est à obtenir de Net Paye : seul Silae le
-          connaît. Vide : le net part tel quel et Silae reconstitue le brut.
-        </p>
-        <div className="max-w-xs">
-          <Input
-            id="vacataire_taux_cotisations"
-            name="vacataire_taux_cotisations"
-            label="Taux de cotisations salariales (%)"
-            type="text"
-            inputMode="decimal"
-            defaultValue={p.tauxCotisationsVacataires == null ? '' : String(p.tauxCotisationsVacataires).replace('.', ',')}
-            placeholder="à obtenir de Net Paye"
-          />
-        </div>
-      </Card>
-
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
         <h2 className="font-semibold text-navy sm:col-span-2">Net Paye et équipe paie</h2>
         <Input id="netpaye_nom" name="netpaye_nom" label="Interlocuteur Net Paye" defaultValue={p.netpayeNom} />
