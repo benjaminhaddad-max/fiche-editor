@@ -60,7 +60,7 @@ export function ContractCard({
           className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-gold-dark hover:underline"
         >
           <FileText size={15} />
-          Voir le contrat signé (PDF)
+          {c.signed_at || c.paper_signed_at ? 'Voir le contrat signé (PDF)' : 'Voir le contrat (PDF, pas encore signé)'}
         </a>
       )}
 

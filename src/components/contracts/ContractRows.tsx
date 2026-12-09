@@ -3,10 +3,10 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { clsx } from 'clsx'
-import { CheckCircle2, Clock, FileText, Search, X } from 'lucide-react'
+import { CheckCircle2, Clock, FileText, PenLine, Search, X } from 'lucide-react'
 import { money } from '@/lib/format'
 
-export type EtatSignature = 'signe' | 'envoye' | 'depose' | 'manquant'
+export type EtatSignature = 'signe' | 'envoye' | 'depose' | 'brouillon' | 'manquant'
 
 export interface LigneContrat {
   id: string
@@ -30,6 +30,7 @@ const SIGNATURE: Record<EtatSignature, { label: string; classe: string; icone: t
   signe: { label: 'Signé', classe: 'text-emerald-700', icone: CheckCircle2 },
   envoye: { label: 'En attente', classe: 'text-amber-700', icone: Clock },
   depose: { label: 'Signé (papier)', classe: 'text-emerald-700', icone: FileText },
+  brouillon: { label: 'Brouillon', classe: 'text-navy/60', icone: PenLine },
   manquant: { label: 'À signer', classe: 'text-red-700', icone: Clock },
 }
 
@@ -37,7 +38,8 @@ const FILTRES: { cle: string; label: string; garde: (l: LigneContrat) => boolean
   { cle: 'tous', label: 'Tous', garde: () => true },
   { cle: 'signe', label: 'Signés', garde: (l) => l.signature === 'signe' || l.signature === 'depose' },
   { cle: 'envoye', label: 'En attente de signature', garde: (l) => l.signature === 'envoye' },
-  { cle: 'manquant', label: 'Sans contrat signé', garde: (l) => l.signature === 'manquant' },
+  { cle: 'brouillon', label: 'Brouillons', garde: (l) => l.signature === 'brouillon' },
+  { cle: 'manquant', label: 'Sans contrat signé', garde: (l) => l.signature === 'manquant' || l.signature === 'brouillon' },
 ]
 
 /**

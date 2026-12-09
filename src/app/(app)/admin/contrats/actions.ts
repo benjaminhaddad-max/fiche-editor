@@ -144,7 +144,10 @@ async function rangerDocument(contractId: string, providerId: string, fichier: F
     .from(INVOICE_BUCKET)
     .upload(path, Buffer.from(await fichier.arrayBuffer()), { contentType: 'application/pdf', upsert: true })
   if (error) return `Dépôt du PDF impossible : ${error.message}`
-  await db.from('inv_coaching_contracts').update({ document_path: path }).eq('id', contractId)
+  await db
+    .from('inv_coaching_contracts')
+    .update({ document_path: path, paper_signed_at: new Date().toISOString() })
+    .eq('id', contractId)
   return null
 }
 
@@ -330,19 +333,27 @@ export async function creerDepuisModele(_prev: ContractResult, fd: FormData): Pr
 
   // Le contrat signé peut déjà être là : un papier rapporté, un scan reçu.
   // On le range tout de suite plutôt que de faire revenir sur la fiche.
+  // Le texte généré se range au même endroit : il ne doit pas écraser le
+  // scan qu'on vient de déposer, et un contrat déjà signé ne part pas à signer.
   const depose = fd.get('file')
   let noteDepot = ''
   if (depose instanceof File && depose.size > 0) {
     const erreur = await rangerDocument(contrat.id, fiche.id, depose)
-    noteDepot = erreur ? ` Attention : ${erreur}` : ' Le contrat signé est joint.'
+    if (!erreur) {
+      revalidatePath('/admin/contrats', 'layout')
+      return { success: 'Contrat enregistré, avec le contrat signé joint.' }
+    }
+    noteDepot = ` Attention : ${erreur}`
   }
 
+  // « Enregistrer sans envoyer » laisse un brouillon : le texte est rangé
+  // pour être relu, rien ne part, et le contrat n'est pas compté signé.
   if (v.envoyer === 'non' || !m.signable) {
     await rangerPdf(providerId, contrat.id, corps, null, marque)
     revalidatePath('/admin/contrats', 'layout')
     return {
       success: m.signable
-        ? `Contrat enregistré.${noteDepot || ' Vous pourrez l’envoyer à signer quand vous voudrez.'}`
+        ? `Brouillon enregistré, rien n’est parti.${noteDepot || ' Envoyez-le à signer depuis sa fiche quand il est prêt.'}`
         : 'Annexe enregistrée. Le contrat de travail (CERFA) se signe en dehors de la plateforme : déposez-le ici une fois signé.',
     }
   }
@@ -357,11 +368,12 @@ async function envoyerASigner(contractId: string, senderId: string, senderName: 
   const db = createServiceClient()
   const { data: c } = await db
     .from('inv_coaching_contracts')
-    .select('id, provider_id, title, body, signature_token, signed_at, provider:inv_providers(legal_name, user:inv_users!inv_providers_user_id_fkey(full_name, email))')
+    .select('id, provider_id, title, body, signature_token, signed_at, paper_signed_at, provider:inv_providers(legal_name, user:inv_users!inv_providers_user_id_fkey(full_name, email))')
     .eq('id', contractId)
     .maybeSingle()
   if (!c) return { error: 'Contrat introuvable.' }
   if (c.signed_at) return { error: 'Ce contrat est déjà signé.' }
+  if (c.paper_signed_at) return { error: 'Ce contrat est déjà signé sur papier.' }
   const corps = c.body as CorpsContrat | null
   if (!corps) return { error: 'Ce contrat n’a pas de texte : il a été saisi à la main. Déposez le PDF signé.' }
 
@@ -393,11 +405,21 @@ async function envoyerASigner(contractId: string, senderId: string, senderName: 
   return { success: `Contrat envoyé à ${dest.email}. Vous serez prévenu dès qu’il sera signé.` }
 }
 
-/** Bouton « Envoyer à signer » / « Renvoyer le lien ». */
-export async function envoyerContrat(fd: FormData): Promise<void> {
+/**
+ * Bouton « Envoyer à signer » / « Renvoyer le lien », sur la fiche du contrat.
+ * Le résultat s'affiche à côté du bouton : un email manquant ne doit pas
+ * passer pour un envoi réussi.
+ */
+export async function envoyerContrat(_prev: ContractResult, fd: FormData): Promise<ContractResult> {
   const user = await requireRole('manager', 'admin')
   const id = String(fd.get('contract_id') ?? '')
-  if (!id) return
-  await envoyerASigner(id, user.id, user.full_name)
+  if (!id) return { error: 'Contrat introuvable.' }
+  const db = createServiceClient()
+  const { data: c } = await db.from('inv_coaching_contracts').select('manager_id, status').eq('id', id).maybeSingle()
+  if (!c) return { error: 'Contrat introuvable.' }
+  if (user.role === 'manager' && c.manager_id !== user.id) return { error: 'Ce contrat est suivi par un autre manager.' }
+  if (c.status !== 'active') return { error: 'Ce contrat est clos : réactivez-le avant de l’envoyer.' }
+  const r = await envoyerASigner(id, user.id, user.full_name)
   revalidatePath('/admin/contrats', 'layout')
+  return r
 }

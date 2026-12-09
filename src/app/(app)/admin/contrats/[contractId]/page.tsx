@@ -24,6 +24,7 @@ interface Contract {
   profile: string | null
   sent_at: string | null
   signed_at: string | null
+  paper_signed_at: string | null
   signer_name: string | null
   program: string | null
   academic_year: string | null
@@ -96,7 +97,7 @@ export default async function ContractPage({
         <ContractSignature
           id={c.id}
           signable={Boolean(c.profile) && !c.profile?.startsWith('alternant')}
-          hasDocument={Boolean(c.document_path)}
+          paperSignedAt={c.paper_signed_at}
           sentAt={c.sent_at}
           signedAt={c.signed_at}
           signerName={c.signer_name}
@@ -107,12 +108,12 @@ export default async function ContractPage({
       <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 px-6 py-4">
         {c.document_path ? (
           <a href={`/api/contrats/${c.id}/pdf`} target="_blank" rel="noreferrer" className="text-sm font-medium text-gold-dark hover:underline">
-            Voir le contrat signé (PDF)
+            {c.signed_at || c.paper_signed_at ? 'Voir le contrat signé (PDF)' : 'Voir le contrat (PDF, pas encore signé)'}
           </a>
         ) : (
           <span className="text-sm text-amber-700">Aucun contrat signé déposé.</span>
         )}
-        <ContractDocumentUpload contractId={c.id} hasDocument={Boolean(c.document_path)} />
+        <ContractDocumentUpload contractId={c.id} hasDocument={Boolean(c.paper_signed_at)} />
       </Card>
 
       {c.conditions && (

@@ -110,13 +110,18 @@ function enLigne(c: ContractRow): LigneContrat {
   const echeances = c.instalments ?? []
   // Le contrat signé déposé prime sur l'envoi : parti en signature en ligne
   // puis signé sur papier et rangé ici, il est signé — pas « en attente ».
+  // Un PDF rangé ne dit rien à lui seul : le texte d'un contrat fait depuis un
+  // modèle l'est dès sa création, signé ou non. Pas encore envoyé, c'est un
+  // brouillon.
   const signature = c.signed_at
     ? 'signe'
-    : c.document_path
+    : c.paper_signed_at
       ? 'depose'
       : c.sent_at
         ? 'envoye'
-        : 'manquant'
+        : c.profile && !c.profile.startsWith('alternant')
+          ? 'brouillon'
+          : 'manquant'
   // Une seule précision par ligne, et seulement quand elle apprend quelque
   // chose : la date d'envoi n'a de sens que tant qu'on attend la signature.
   const detail = c.signed_at ? formatDate(c.signed_at) : signature === 'envoye' ? `le ${formatDate(c.sent_at)}` : ''
