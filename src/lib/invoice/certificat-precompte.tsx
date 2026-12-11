@@ -3,7 +3,7 @@ import { formatDate, money } from '@/lib/format'
 import { createServiceClient } from '@/lib/supabase/service'
 import { auteurDe, loadInvoiceForRender } from '@/lib/invoice/store'
 import type { AuteurPdf } from '@/lib/invoice/pdf'
-import { MENTION_PROVISOIRE_M3, type LignePrecompte } from '@/lib/invoice/net-auteur'
+import { MENTION_M3, type LignePrecompte } from '@/lib/invoice/net-auteur'
 import { societeDe, type Invoice } from '@/lib/types'
 
 /**
@@ -173,9 +173,11 @@ function CertificatDocument({ c, projet }: { c: Certificat; projet: boolean }) {
   const faitLe = aujourdHui > versement ? aujourdHui : versement
   const total = arrondi(auteur.precompte.reduce((t, l) => t + l.montant, 0))
   const m4 = auteur.modele === 4
-  const etatDeplafonnee = m4 ? 0 : arrondi(brut * 0.004)
-  const etatPlafonnee = m4 ? 0 : arrondi(Math.min(brut, auteur.plafond.montant) * 0.0075)
-  const titre = m4 ? `ATTESTATION DE RÉMUNÉRATION – DROITS D’AUTEUR ${annee}` : `CERTIFICATION DE PRÉCOMPTE ${annee}`
+  const m3 = auteur.modele === 3
+  const sansPrecompte = m3 || m4
+  const etatDeplafonnee = sansPrecompte ? 0 : arrondi(brut * 0.004)
+  const etatPlafonnee = sansPrecompte ? 0 : arrondi(Math.min(brut, auteur.plafond.montant) * 0.0075)
+  const titre = sansPrecompte ? `ATTESTATION DE RÉMUNÉRATION – DROITS D’AUTEUR ${annee}` : `CERTIFICATION DE PRÉCOMPTE ${annee}`
 
   return (
     <Document title={`${titre} – ${identite.nom}`} author={societe.name.toUpperCase()}>
@@ -184,7 +186,9 @@ function CertificatDocument({ c, projet }: { c: Certificat; projet: boolean }) {
         <Text style={s.sousTitre}>
           {m4
             ? 'Artiste-auteur affilié(e) à un régime de sécurité sociale étranger (formulaire A1) – sans précompte'
-            : 'Établie par le diffuseur et remise à l’artiste-auteur'}
+            : m3
+              ? 'Artiste-auteur résident(e) fiscal(e) à l’étranger – sans précompte (annexe Urssaf « Résidents Fiscaux Etranger »)'
+              : 'Établie par le diffuseur et remise à l’artiste-auteur'}
         </Text>
         <Text style={s.refs}>{REFERENCES}</Text>
         {projet && c.ecart && (
@@ -203,7 +207,7 @@ function CertificatDocument({ c, projet }: { c: Certificat; projet: boolean }) {
           {auteur.modele === 3 && (
             <Info
               label="Situation"
-              value={`Artiste-auteur non domicilié(e) fiscalement en France${auteur.paysResidence ? ` (${auteur.paysResidence})` : ''} – CSG et CRDS non applicables`}
+              value={`Artiste-auteur résident(e) fiscal(e) à l’étranger${auteur.paysResidence ? ` (${auteur.paysResidence})` : ''} – aucun précompte, brut = net`}
             />
           )}
           {m4 && (
@@ -240,9 +244,9 @@ function CertificatDocument({ c, projet }: { c: Certificat; projet: boolean }) {
           {auteur.precompte.map((l) => (
             <LignePrec key={l.libelle} l={l} brut={brut} />
           ))}
-          {auteur.modele === 3 && (
+          {m3 && (
             <View style={s.rang}>
-              <Text style={s.cLib}>CSG et CRDS précomptées – non applicables, artiste-auteur non domicilié(e) fiscalement en France</Text>
+              <Text style={s.cLib}>Aucun précompte – artiste-auteur résident(e) fiscal(e) à l’étranger</Text>
               <Text style={s.cAss}>–</Text>
               <Text style={s.cTaux}>–</Text>
               <Text style={s.cMont}>{money(0)}</Text>
@@ -265,12 +269,12 @@ function CertificatDocument({ c, projet }: { c: Certificat; projet: boolean }) {
               Plafond annuel {auteur.plafond.annee} ({money(auteur.plafond.montant)}) atteint : la vieillesse plafonnée ne porte que sur la part du brut sous le plafond.
             </Text>
           )}
-          {auteur.modele === 3 && <Text style={s.note}>{MENTION_PROVISOIRE_M3}</Text>}
+          {m3 && <Text style={s.note}>{MENTION_M3}</Text>}
         </View>
 
         <View style={s.bloc}>
           <Text style={s.blocTitre}>Montants pris en charge par l’État (pour information, non déduits)</Text>
-          {m4 ? (
+          {sansPrecompte ? (
             <View style={s.rang}>
               <Text style={s.cLib}>Néant – aucune cotisation française due</Text>
               <Text style={s.cMont}>{money(0)}</Text>

@@ -23,7 +23,7 @@ export const STATUT_FICHE_LABEL: Record<string, string> = {
 export const MODELE_LABEL: Record<string, string> = {
   '1': 'Modèle 1 — ancien modèle (archivé)',
   '2': 'Modèle 2 — résident fiscal français (16,03 %)',
-  '3': 'Modèle 3 — non-résident, affilié en France, sans A1 (6,50 %, provisoire)',
+  '3': 'Modèle 3 — résident fiscal à l’étranger, sans A1 (aucun précompte, 1,10 % à la charge de Medibox)',
   '4': 'Modèle 4 — avec formulaire A1 (aucun précompte)',
 }
 

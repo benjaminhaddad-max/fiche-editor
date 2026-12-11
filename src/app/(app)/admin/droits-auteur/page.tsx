@@ -173,6 +173,14 @@ export default async function DroitsAuteurPage({ searchParams }: { searchParams:
                               {n.aValider.join(', ')} : {A_VALIDER_COMPTABLE}
                             </span>
                           )}
+                          {n.natures.map((x) => (
+                            <span key={x} className="block text-xs text-ink-soft">
+                              Urssaf : {x}
+                            </span>
+                          ))}
+                          {n.annexe !== 'Artistes-Auteurs' && (
+                            <span className="block text-xs text-sky-800">Annexe « {n.annexe} »</span>
+                          )}
                         </td>
                         <td className="px-4 py-2">{n.secu ?? <span className="text-red-700">manquant</span>}</td>
                         <td className="px-4 py-2">
@@ -263,6 +271,11 @@ function ParAuteur({
                     {l.aValider.join(', ')} : {A_VALIDER_COMPTABLE}
                   </span>
                 )}
+                {(l.natures ?? []).map((x) => (
+                  <span key={x} className="block text-xs text-ink-soft">
+                    Urssaf : {x}
+                  </span>
+                ))}
               </td>
               <td className="px-4 py-2">{l.secu ?? <span className="text-red-700">manquant</span>}</td>
               <td className="px-4 py-2 text-xs text-ink-soft">

@@ -108,18 +108,18 @@ test('modèle 2 : 1 400 net fixé donnent 1 667,27 brut', () => {
   assert.equal(somme(r), 267.27)
 })
 
-test('modèle 3 : 6,50 % sans CSG ni CRDS, 1 400 net donnent 1 497,33 brut', () => {
-  assert.equal(tauxAffiche(3), '6,50 %')
+test('modèle 3 (Nolwenn 11/12/2026) : résident fiscal à l’étranger, aucun précompte, brut = net', () => {
+  assert.equal(tauxAffiche(3), '0 %')
   assert.equal(tauxAffiche(4), '0 %')
   const r = netAuteur([net(1400)], 3)
-  assert.equal(r.brutTotal, 1497.33)
-  assert.equal(somme(r), 97.33)
+  assert.equal(r.brutTotal, 1400)
   assert.equal(r.net, 1400)
-  assert.deepEqual(r.precompte.map((l) => l.libelle), ['Vieillesse plafonnée', 'Formation professionnelle'])
+  assert.deepEqual(r.precompte, [])
+  assert.equal(r.contributionDiffuseur, 15.4)
 })
 
-test('modèle 3 : 1 400 brut donnent 1 309,00 net', () => {
-  assert.equal(netAuteur([brut(1400)], 3).net, 1309)
+test('modèle 3 : 1 400 brut donnent 1 400 net', () => {
+  assert.equal(netAuteur([brut(1400)], 3).net, 1400)
 })
 
 test('modèle 4 : le brut est égal au net, sans retenue', () => {
@@ -204,12 +204,20 @@ test('modèle figé sur la note : la fiche changée ne refait pas une note émis
   assert.equal(modeleDeLaNote({ da_model: '4', pdf_path: 'x.pdf' }, {}).modele, 4)
 })
 
-test('Meghira 20/11 : Aurore, 1 400 € brut en modèle 3 → 91,00 € de précompte, net 1 309,00 €', () => {
+test('Aurore, 1 400 € brut en modèle 3 → aucun précompte, net 1 400 €, 15,40 € à la charge de Medibox', () => {
   const r = netAuteur([200, 200, 200, 200, 200, 200, 200].map(brut), 3)
-  assert.deepEqual(r.precompte.map((l) => l.montant), [86.1, 4.9])
-  assert.equal(r.net, 1309)
+  assert.deepEqual(r.precompte, [])
+  assert.equal(r.net, 1400)
   assert.equal(r.contributionDiffuseur, 15.4)
   assert.equal(r.plafondAtteint, false)
+})
+
+test('régime France : brut = net ÷ 0,8397 au centime près', () => {
+  for (const n of [89, 186.6, 233.25, 782.22, 1400]) {
+    const r = netAuteur([net(n)], 2)
+    assert.equal(r.net, n)
+    assert.ok(Math.abs(r.brutTotal - n / 0.8397) <= 0.02, `${n} → ${r.brutTotal}`)
+  }
 })
 
 test('modèle 4 : brut = net, la contribution 1,1 % reste due', () => {
@@ -232,20 +240,21 @@ test('plafond annuel : 48 060 € en 2026, 47 100 € en 2025, la vieillesse s�
   assert.equal(plafondAnnuel(2025), 47100)
   assert.equal(plafondAnnuel(2027), 48060)
   // 1 000 € de plafond restant sur une note de 3 000 € brut : vieillesse sur 1 000 € seulement.
-  const r = netAuteur([brut(3000)], 3, { cumulAnnee: 47060, annee: 2026 })
+  const r = netAuteur([brut(3000)], 2, { cumulAnnee: 47060, annee: 2026 })
   assert.equal(r.precompte[0].montant, 61.5)
-  assert.equal(r.precompte[1].montant, 10.5)
+  assert.equal(r.precompte[3].montant, 10.5)
   assert.equal(r.plafondAtteint, true)
   // Plafond 2025 plus bas : déjà dépassé avec 47 100 € versés.
-  const r25 = netAuteur([brut(1000)], 3, { cumulAnnee: 47100, annee: 2025 })
+  const r25 = netAuteur([brut(1000)], 2, { cumulAnnee: 47100, annee: 2025 })
   assert.equal(r25.precompte[0].montant, 0)
   // Sous le plafond : rien ne change.
   assert.equal(netAuteur([brut(1000)], 2, { cumulAnnee: 10000 }).net, netAuteur([brut(1000)], 2).net)
 })
 
 test('plafond : un net convenu qui le franchit se remonte sans la vieillesse au-delà', () => {
-  const r = netAuteur([net(2000)], 3, { cumulAnnee: 47060, annee: 2026 })
+  const r = netAuteur([net(2000)], 2, { cumulAnnee: 47060, annee: 2026 })
   const retenu = Math.round(r.precompte.reduce((t, l) => t + l.montant, 0) * 100) / 100
   assert.equal(Math.round((r.brutTotal - retenu) * 100) / 100, 2000)
-  assert.equal(r.precompte[0].montant, 61.5)
+  // Vieillesse sur les 1 000 € sous le plafond (61,50 €), à l'écart d'arrondi près.
+  assert.ok(Math.abs(r.precompte[0].montant - 61.5) <= 0.02)
 })

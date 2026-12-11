@@ -7,20 +7,19 @@ import ts from 'typescript'
 const js = ts.transpileModule(readFileSync(new URL('./urssaf-da.ts', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { eligibiliteDA, categoriesAValider, lireHistoriqueCsv, cleTrimestre, montant, dateIso, cumulParAuteur, declarationEnCsv } =
+const { natureUrssaf, NATURE_DROITS_AUTEUR, NATURE_PARTICIPATION, INTITULE_COACH, eligibiliteDA, categoriesAValider, lireHistoriqueCsv, cleTrimestre, montant, dateIso, cumulParAuteur, declarationEnCsv } =
   await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`)
 
-test('éligibilité : œuvres originales oui, cours / coach / tutorat à valider', () => {
+test('éligibilité : œuvres, tutorat et coaching oui (11/12/2026), cours à valider', () => {
   assert.equal(eligibiliteDA('Fiches de cours'), 'eligible')
   assert.equal(eligibiliteDA('QCM'), 'eligible')
   assert.equal(eligibiliteDA('Schémas'), 'eligible')
   assert.equal(eligibiliteDA('Actualisation Lille'), 'eligible')
   assert.equal(eligibiliteDA('Cours/ED Marseille'), 'a_valider')
-  assert.equal(eligibiliteDA('Coach Hermione'), 'a_valider')
-  assert.equal(eligibiliteDA('Tutorat Lille'), 'a_valider')
+  assert.equal(eligibiliteDA('Coach Hermione'), 'eligible')
+  assert.equal(eligibiliteDA('Tutorat Lille'), 'eligible')
   assert.equal(eligibiliteDA(null), 'a_valider')
   assert.deepEqual(categoriesAValider(['Coach Lille', 'Actualisation Lille', 'Coach Lille', 'Cours/ED Bordeaux']), [
-    'Coach Lille',
     'Cours/ED Bordeaux',
   ])
 })
@@ -104,4 +103,17 @@ test('cumul par auteur et trimestre, sources séparées', () => {
   const csv = declarationEnCsv(c, ['CSG'], (t) => (t === '2026-T3' ? '15/10/2026' : null))
   assert.match(csv, /2026-T3;déclaré le 15\/10\/2026;A/)
   assert.match(csv, /Coach Lille : à valider par le comptable/)
+})
+
+test('libellés Urssaf (Nolwenn 11/12/2026)', () => {
+  assert.equal(natureUrssaf('Tutorat Lille — rédaction de fiches, QCM et corrigés').nature, NATURE_DROITS_AUTEUR)
+  assert.equal(natureUrssaf('Création de schémas et illustrations pédagogiques').nature, NATURE_DROITS_AUTEUR)
+  const coach = natureUrssaf('Coach Medibox Lille')
+  assert.equal(coach.nature, NATURE_DROITS_AUTEUR)
+  assert.equal(coach.intitule, INTITULE_COACH)
+  const notes = natureUrssaf('Prise de note Marseille')
+  assert.equal(notes.nature, NATURE_PARTICIPATION)
+  assert.equal(notes.aConfirmer, true)
+  assert.equal(natureUrssaf('Actualisation Lille — révision et réécriture des supports').nature, NATURE_PARTICIPATION)
+  assert.equal(natureUrssaf('Cours / ED Marseille'), null)
 })

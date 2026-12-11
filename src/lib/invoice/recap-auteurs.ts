@@ -3,7 +3,7 @@ import { activeBrandId } from '@/lib/brand/actif'
 import { lignesPrecompte, modeleDeLaNote, netAuteur, type ProfilDA } from '@/lib/invoice/net-auteur'
 import { trimestreDe, type Trimestre } from '@/lib/invoice/trimestre'
 import { round2 } from '@/lib/format'
-import { categoriesAValider } from '@/lib/invoice/urssaf-da'
+import { annexeUrssaf, categoriesAValider, naturesUrssaf } from '@/lib/invoice/urssaf-da'
 
 /**
  * Ce que Nolwenn reporte à l'Urssaf artistes-auteurs, trimestre par
@@ -33,6 +33,10 @@ export interface NoteAuteur {
   contribution: number
   /** Catégories qui ne sont pas des œuvres originales : à valider par le comptable. */
   aValider: string[]
+  /** Libellés « Nature de l'activité » de l'annexe Urssaf (règles du 11/12/2026). */
+  natures: string[]
+  /** Le type d'annexe Urssaf où déclarer la note. */
+  annexe: string
 }
 
 export async function notesAuteurs(annee: number): Promise<NoteAuteur[]> {
@@ -105,6 +109,8 @@ export async function notesAuteurs(annee: number): Promise<NoteAuteur[]> {
         net: calc.net,
         contribution: calc.contributionDiffuseur,
         aValider: categoriesAValider((r.missions ?? []).map((m) => m.category?.name)),
+        natures: naturesUrssaf((r.missions ?? []).map((m) => m.category?.name)),
+        annexe: annexeUrssaf(modele),
       }
     })
     .filter((n) => n.trimestre.annee === annee)
@@ -130,6 +136,8 @@ export function notesEnCsv(notes: NoteAuteur[]): string {
     'Total précompte',
     'Net versé',
     'Contribution diffuseur 1,1 %',
+    'Annexe Urssaf',
+    'Nature de l’activité (Urssaf)',
     'Avertissement',
   ]
   const lignes = notes.map((n) => [
@@ -144,6 +152,8 @@ export function notesEnCsv(notes: NoteAuteur[]): string {
     n.totalPrecompte,
     n.net,
     n.contribution,
+    n.annexe,
+    n.natures.join(' / '),
     n.aValider.length ? `${n.aValider.join(', ')} : à valider par le comptable` : '',
   ])
   return '﻿' + [entete, ...lignes].map((l) => l.map(csvCell).join(';')).join('\n')

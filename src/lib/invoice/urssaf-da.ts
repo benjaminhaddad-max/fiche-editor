@@ -11,24 +11,81 @@
 // ------------------------------------------------------------
 
 /**
- * Seule une œuvre originale se paie en droits d'auteur : fiches, schémas,
- * QCM, création de contenu. L'actualisation compte quand elle réécrit le
- * support (œuvre dérivée, branche écrivains : urssaf.fr, 13/11/2026).
- * Cours, ED et coaching restent « à valider » : l'enseignement est exclu
- * du régime (CSS art. R382-1). Libellés Medibox : migration 56.
+ * Libellés Urssaf (règles validées par Nolwenn le 11/12/2026). Dans l'espace
+ * Urssaf, « Nature de l'activité » est une liste fermée : on prend le libellé
+ * le plus proche, légalement, de ce que la personne a vraiment fait, et la
+ * description de la note reprend son relevé (on n'invente jamais une création).
+ *
+ *  - tuteurs, fiches, QCM, schémas, supports de cours → droits d'auteur ;
+ *  - prise de notes, mise à jour / actualisation de cours → participation à
+ *    l'œuvre d'un autre auteur sans création originale (à confirmer par Nolwenn) ;
+ *  - coachs → droits d'auteur, intitulé « Référent pédagogique… » (solution
+ *    provisoire pour 2026-2027, Nolwenn cherche mieux pour l'année suivante).
+ *
+ * Cours, ED et le reste n'ont pas de libellé : « à valider par le comptable »
+ * (l'enseignement est exclu du régime, CSS art. R382-1). Libellés Medibox :
+ * migration 56.
  */
-const ELIGIBLE = /fiche|sch[ée]ma|qcm|cr[ée]ation|contenu|actualisation|r[ée]daction/i
+export const NATURE_DROITS_AUTEUR = 'Droits d’auteurs hors droits versés par un organisme de gestion collective'
+export const NATURE_PARTICIPATION =
+  'Participation/développement/mise en forme de l’œuvre d’un autre artiste-auteur sans acte de création originale'
+export const INTITULE_COACH = 'Référent pédagogique – suivi pédagogique et méthodologique des étudiants'
+
+export interface NatureUrssaf {
+  /** La valeur à choisir dans « Nature de l'activité ». */
+  nature: string
+  /** L'intitulé à écrire sur la note et dans l'annexe, quand il en faut un. */
+  intitule: string | null
+  /** Vrai tant que Nolwenn n'a pas confirmé ce libellé. */
+  aConfirmer: boolean
+}
+
+const PARTICIPATION = /prise de notes?|actualisation|mise [àa] jour/i
+const COACH = /coach/i
+const DROITS_AUTEUR = /tutorat|tuteur|fiche|sch[ée]ma|qcm|support|cr[ée]ation|contenu|r[ée]daction/i
+
+export function natureUrssaf(categorie: string | null | undefined): NatureUrssaf | null {
+  if (!categorie) return null
+  if (PARTICIPATION.test(categorie)) return { nature: NATURE_PARTICIPATION, intitule: null, aConfirmer: true }
+  if (COACH.test(categorie)) return { nature: NATURE_DROITS_AUTEUR, intitule: INTITULE_COACH, aConfirmer: false }
+  if (DROITS_AUTEUR.test(categorie)) return { nature: NATURE_DROITS_AUTEUR, intitule: null, aConfirmer: false }
+  return null
+}
+
+/** Le libellé court, pour un écran ou une cellule : nature, intitulé, « à confirmer ». */
+export function natureAffichee(n: NatureUrssaf): string {
+  return `${n.nature}${n.intitule ? ` (intitulé : ${n.intitule})` : ''}${n.aConfirmer ? ' — à confirmer avec Nolwenn' : ''}`
+}
+
+/** Les libellés Urssaf d'une note, sans doublon. */
+export function naturesUrssaf(categories: (string | null | undefined)[]): string[] {
+  const out = new Set<string>()
+  for (const c of categories) {
+    const n = natureUrssaf(c)
+    if (n) out.add(natureAffichee(n))
+  }
+  return [...out]
+}
+
+/**
+ * Le type d'annexe Urssaf : un auteur résident fiscal à l'étranger (modèle 3)
+ * se déclare dans « Artistes-Auteurs Résidents Fiscaux Etranger », qui ne
+ * calcule aucun précompte et n'exige pas le NIR (Nolwenn, 11/12/2026).
+ */
+export function annexeUrssaf(modele: number): string {
+  return modele === 3 ? 'Artistes-Auteurs Résidents Fiscaux Etranger' : 'Artistes-Auteurs'
+}
 
 /**
  * Le régime n'est pas exclu, mais pas évident : on avertit sans bloquer.
- * Cours, ED, coaching et tutorat sont des prestations, pas des œuvres.
+ * Cours, ED et ce qui n'a pas de libellé Urssaf restent à valider.
  */
 export const A_VALIDER_COMPTABLE = 'à valider par le comptable'
 
 export type Eligibilite = 'eligible' | 'a_valider'
 
 export function eligibiliteDA(categorie: string | null | undefined): Eligibilite {
-  return categorie && ELIGIBLE.test(categorie) ? 'eligible' : 'a_valider'
+  return natureUrssaf(categorie) ? 'eligible' : 'a_valider'
 }
 
 /** Les catégories d'une note qui demandent l'avis du comptable, sans doublon. */
@@ -240,6 +297,8 @@ export interface LigneDeclaration {
   source: 'invoice' | 'historique'
   provisoire: boolean
   aValider: string[]
+  /** Les libellés « Nature de l'activité » à choisir dans l'annexe Urssaf. */
+  natures?: string[]
 }
 
 const plus = (a: number | null, b: number | null) =>
@@ -256,7 +315,7 @@ export function cumulParAuteur(lignes: LigneDeclaration[]): LigneDeclaration[] {
     const cle = `${l.trimestre}|${l.source}|${(l.secu || l.auteur).toLowerCase()}`
     const a = par.get(cle)
     if (!a) {
-      par.set(cle, { ...l, precompte: { ...l.precompte }, aValider: [...l.aValider] })
+      par.set(cle, { ...l, precompte: { ...l.precompte }, aValider: [...l.aValider], natures: [...(l.natures ?? [])] })
       continue
     }
     a.brut = plus(a.brut, l.brut)
@@ -267,6 +326,7 @@ export function cumulParAuteur(lignes: LigneDeclaration[]): LigneDeclaration[] {
     a.provisoire ||= l.provisoire
     a.secu ||= l.secu
     for (const c of l.aValider) if (!a.aValider.includes(c)) a.aValider.push(c)
+    for (const c of l.natures ?? []) if (!a.natures!.includes(c)) a.natures!.push(c)
   }
   return [...par.values()].sort(
     (x, y) => x.trimestre.localeCompare(y.trimestre) || x.auteur.localeCompare(y.auteur, 'fr') || x.source.localeCompare(y.source)
@@ -291,6 +351,7 @@ export function declarationEnCsv(lignes: LigneDeclaration[], libelles: string[],
     'Total précompte',
     'Net versé',
     'Contribution diffuseur 1,1 %',
+    'Nature de l’activité (Urssaf)',
     'Avertissement',
   ]
   const rows = lignes.map((l) => {
@@ -306,6 +367,7 @@ export function declarationEnCsv(lignes: LigneDeclaration[], libelles: string[],
       l.totalPrecompte,
       l.net,
       l.contribution,
+      (l.natures ?? []).join(' / '),
       l.aValider.length ? `${l.aValider.join(', ')} : ${A_VALIDER_COMPTABLE}` : '',
     ]
   })

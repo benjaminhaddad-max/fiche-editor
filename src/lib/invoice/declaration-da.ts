@@ -73,6 +73,7 @@ export async function declarationParAuteur(annee: number): Promise<{ lignes: Lig
       source: 'invoice' as const,
       provisoire: !n.payee,
       aValider: n.aValider,
+      natures: n.natures,
     })),
     ...histo.map((h) => ({
       trimestre: h.trimestre,

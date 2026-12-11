@@ -1,6 +1,6 @@
 import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer'
 import { formatDate, money } from '@/lib/format'
-import { lignesPrecompte, MENTION_PROVISOIRE_M3, tauxAffiche } from '@/lib/invoice/net-auteur'
+import { lignesPrecompte, MENTION_M3, tauxAffiche } from '@/lib/invoice/net-auteur'
 import { BRANDS, normalizeBrandId, type BrandId } from '@/lib/brand/config'
 import { mentionTva, societeDe, type Invoice, type InvoiceLine } from '@/lib/types'
 import type { AuteurPdf } from '@/lib/invoice/pdf'
@@ -92,7 +92,7 @@ const libellesPrecompte = (modele: 2 | 3 | 4) =>
 
 const INTITULE_MODELE = {
   2: 'Modèle 2 : auteur résident fiscal en France',
-  3: 'Modèle 3 : auteur non-résident fiscal, affilié à la sécurité sociale française',
+  3: 'Modèle 3 : auteur résident fiscal à l’étranger (annexe Urssaf « Résidents Fiscaux Etranger »)',
   4: 'Modèle 4 : auteur affilié à la sécurité sociale d’un autre État (formulaire A1)',
 } as const
 
@@ -273,9 +273,13 @@ export function MediboxInvoiceDocument({
                     <Text style={s.retenue}>Précompte : non retenu à la source</Text>
                     <Text>—</Text>
                   </View>
-                ) : auteur.modele === 4 ? (
+                ) : auteur.modele === 4 || auteur.modele === 3 ? (
                   <View style={s.totalRang}>
-                    <Text style={s.retenue}>Précompte : aucun (A1 valide), brut = net</Text>
+                    <Text style={s.retenue}>
+                      {auteur.modele === 4
+                        ? 'Précompte : aucun (A1 valide), brut = net'
+                        : 'Précompte : aucun (résident fiscal à l’étranger), brut = net'}
+                    </Text>
                     <Text>{money(0)}</Text>
                   </View>
                 ) : (
@@ -346,16 +350,16 @@ export function MediboxInvoiceDocument({
                   au net. La contribution diffuseur reste due par {societe.name} et figure dans sa déclaration
                   trimestrielle.
                 </Text>
+              ) : auteur.modele === 3 ? (
+                <Text>{MENTION_M3}</Text>
               ) : (
                 <Text>
                   {auteur.netVerse
                     ? `Cotisations calculées au taux 2026 (${tauxAffiche(auteur.modele)} du brut), versées à l’Urssaf par ${societe.name}.`
                     : `Cotisations précomptées par le diffuseur et versées à l’Urssaf (taux 2026, ${tauxAffiche(auteur.modele)} du brut).`} La vieillesse déplafonnée (0,40 %) et 0,75 point de la vieillesse plafonnée sont
                   pris en charge par l’État.
-                  {auteur.modele === 3 ? ' Auteur non-résident fiscal : ni CSG ni CRDS.' : ''}
                 </Text>
               )}
-              {auteur.modele === 3 && <Text>{MENTION_PROVISOIRE_M3}</Text>}
               {auteur.plafondAtteint && (
                 <Text>
                   Vieillesse plafonnée limitée au plafond annuel de {money(auteur.plafond.montant)} (versements{' '}

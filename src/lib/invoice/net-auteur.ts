@@ -8,11 +8,13 @@
  *    soit 6,15 % sur 100 % du brut ; vieillesse déplafonnée 0,40 %, entièrement
  *    prise en charge : 0 % ; CSG 9,20 % et CRDS 0,50 % sur 98,25 % du brut ;
  *    formation professionnelle 0,35 %. Soit 16,03 % du brut.
- *  - Modèle 3 (non-résident fiscal, affilié en France, sans A1) : vieillesse
- *    plafonnée 6,15 % et formation professionnelle 0,35 %, sans CSG ni CRDS :
- *    6,50 %. Validé par Meghira le 20/11/2026 à titre PROVISOIRE, dans
- *    l'attente d'une confirmation écrite de l'Urssaf Limousin : la note le
- *    dit (MENTION_PROVISOIRE_M3), et on régularise si l'Urssaf répond autrement.
+ *  - Modèle 3 (résident fiscal à l'étranger, sans A1) : aucun précompte, le
+ *    brut est égal au net. Seule la contribution du diffuseur (1,10 %) est due,
+ *    à la charge de la société. Annexe Urssaf « Artistes-Auteurs Résidents
+ *    Fiscaux Etranger », qui ne calcule aucun précompte (règle validée par
+ *    Nolwenn le 11/12/2026). Jusque-là, on retenait 6,50 % (vieillesse
+ *    plafonnée 6,15 % + formation 0,35 %, sans CSG ni CRDS), un taux posé à
+ *    titre provisoire le 20/11/2026 et jamais confirmé : il ne sert plus.
  *  - Modèle 4 (formulaire A1 valide, affilié dans un autre pays de l'UE) :
  *    aucun précompte, le brut est égal au net. La contribution du diffuseur
  *    (1,1 %) reste due par la société.
@@ -41,28 +43,22 @@ const LIGNES_M2: readonly LigneTaux[] = [
   { libelle: 'Formation professionnelle', taux: 0.0035, assiette: 1 },
 ]
 
-const LIGNES_M3: readonly LigneTaux[] = [
-  { libelle: 'Vieillesse plafonnée', taux: 0.0615, assiette: 1 },
-  { libelle: 'Formation professionnelle', taux: 0.0035, assiette: 1 },
-]
-
-/** Les lignes de précompte d'un modèle. Le modèle 4 n'en a aucune. */
+/** Les lignes de précompte d'un modèle. Les modèles 3 et 4 n'en ont aucune. */
 export function lignesPrecompte(modele: ModeleDA): readonly LigneTaux[] {
-  if (modele === 4) return []
-  return modele === 3 ? LIGNES_M3 : LIGNES_M2
+  return modele === 2 ? LIGNES_M2 : []
 }
 
 /** Compatibilité : les lignes du modèle 2, le cas courant. */
 export const LIGNES_PRECOMPTE = LIGNES_M2
 
-/** Le taux effectif sur le brut : 16,03025 % en modèle 2, 6,5 % en modèle 3, 0 en modèle 4. */
+/** Le taux effectif sur le brut : 16,03025 % en modèle 2, 0 en modèles 3 et 4. */
 export function tauxPrecompte(modele: ModeleDA = 2): number {
   return lignesPrecompte(modele).reduce((t, l) => t + l.taux * l.assiette, 0)
 }
 
 export const PRECOMPTE_AUTEUR = tauxPrecompte(2)
 
-/** « 16,03 % » (ou « 6,5 % », « 0 % »), pour les écrans et les PDF. */
+/** « 16,03 % » (ou « 0 % »), pour les écrans et les PDF. */
 export function tauxAffiche(modele: ModeleDA = 2): string {
   const t = Math.round(tauxPrecompte(modele) * 10000) / 100
   return `${t === 0 ? '0' : t.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`
@@ -81,10 +77,11 @@ export function plafondAnnuel(annee: number): number {
   return PLAFONDS_VIEILLESSE[(avant.length ? avant : connues).at(-1) as number]
 }
 
-/** Mention portée sur toute note en modèle 3, tant que l'Urssaf n'a pas confirmé. */
-export const MENTION_PROVISOIRE_M3 =
-  'Taux de 6,50 % appliqué à titre provisoire, dans l’attente de la confirmation écrite de l’Urssaf Limousin ; ' +
-  'il sera régularisé si l’Urssaf retient un autre taux.'
+/** Mention portée sur toute note en modèle 3 (règle du 11/12/2026). */
+export const MENTION_M3 =
+  'Artiste-auteur résident fiscal à l’étranger : aucun précompte, le brut est égal au net. ' +
+  'Seule la contribution diffuseur de 1,10 % est due, à la charge du diffuseur ' +
+  '(annexe Urssaf « Artistes-Auteurs Résidents Fiscaux Etranger »).'
 
 const VIEILLESSE = 'Vieillesse plafonnée'
 
@@ -289,7 +286,7 @@ export interface ModeleSuggere {
  * Le modèle que la fiche appelle, selon les règles de Nolwenn (13/11/2026) :
  *  - résident fiscal français → modèle 2 ;
  *  - A1 valide → modèle 4 ;
- *  - non-résident fiscal, affilié en France (pas de A1 valide) → modèle 3,
+ *  - résident fiscal à l'étranger (pas de A1 valide) → modèle 3 (sans précompte),
  *    avec la mention quand un A1 a été saisi mais a expiré.
  * Le modèle 1 est archivé : il n'est jamais proposé.
  *
@@ -307,7 +304,7 @@ export function modeleSuggere(p: ProfilDA, jour?: string): ModeleSuggere {
   if (a1Valide(p, j)) return { modele: 4, raison: `A1 valide (${pays}) : modèle 4, aucun précompte.` }
   if (estFrance(pays)) return { modele: 2, raison: 'Résident fiscal français : modèle 2.' }
   if (a1Expire(p, j)) return { modele: 3, raison: `Non-résident (${pays}), ${MENTION_REPLI_A1}.` }
-  return { modele: 3, raison: `Non-résident fiscal (${pays}), affilié en France, sans A1 : modèle 3.` }
+  return { modele: 3, raison: `Résident fiscal à l’étranger (${pays}), sans A1 : modèle 3, aucun précompte.` }
 }
 
 /**
