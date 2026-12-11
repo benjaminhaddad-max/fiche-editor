@@ -10,7 +10,7 @@ import { money } from '@/lib/format'
 import type { Saisie } from '@/lib/social/saisie'
 import { joursDeConge, REGLE_DEFAUT, type PeriodeConge, type RegleJours } from '@/lib/social/jours'
 import { CHAPEAU, RENONCIATION, SITUATIONS, TITRE_DISPENSE, type EtatDispense } from '@/lib/social/dispense'
-import { priseEnChargeTransport, VALIDEURS_HEURES_SUP, type LigneHeuresSup } from '@/lib/social/types'
+import { VALIDEURS_HEURES_SUP, type LigneHeuresSup } from '@/lib/social/types'
 
 const fichier =
   'block text-sm text-navy/70 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-cream-deep file:px-3 file:py-2 file:text-sm file:font-medium file:text-navy/80'
@@ -182,7 +182,7 @@ type LigneHS = { heures: string; du: string; au: string; motif: string; validees
 export function ElementsForm({
   period,
   existant,
-  precedent,
+  precedent: _precedent,
   vacataire,
   correction,
   regle = REGLE_DEFAUT,
@@ -199,13 +199,14 @@ export function ElementsForm({
   correction?: { providerId: string }
   period: string
   existant: Saisie | null
-  /** Le mois d'avant : pour proposer de reconduire l'abonnement de transport. */
+  /** Le mois d'avant (plus utilisé : le transport ne se reconduit plus, il ne se déclare qu'en cas de changement). */
   precedent: Pick<Saisie, 'transport' | 'transport_amount'> | null
   vacataire: boolean
 }) {
   const [state, action] = useActionState<ElementsResult, FormData>(correction ? corrigerSaisie : enregistrerElements, {})
   const [rien, actionRien] = useActionState<ElementsResult, FormData>(rienASignaler, {})
-  const [transport, setTransport] = useState(existant?.transport ? 'oui' : existant?.transport_annuel ? 'annuel' : 'non')
+  const [transport, setTransport] = useState<string>(existant?.transport && existant.transport_changement ? existant.transport_changement : 'non')
+  const [dateTransport, setDateTransport] = useState(existant?.transport_date ?? '')
   const [montant, setMontant] = useState(existant?.transport_amount != null ? String(existant.transport_amount) : '')
   const dispenseValable = dispense?.etat === 'valide' || dispense?.etat === 'a_renouveler'
   // Une dispense signée se reprend d'office : on ne la redemande pas.
@@ -227,7 +228,6 @@ export function ElementsForm({
   const [cp, setCp] = useState<LignePeriode[]>(enLignes(existant?.paid_leave_periods))
   const [ss, setSs] = useState<LignePeriode[]>(enLignes(existant?.unpaid_leave_periods))
   const [ar, setAr] = useState<LignePeriode[]>(enLignes(existant?.sick_leave_periods))
-  const reconduire = Boolean(precedent?.transport && !existant?.submitted_at)
   const majHs = (i: number, champ: keyof LigneHS, val: string) =>
     setHs((t) => t.map((l, k) => (k === i ? { ...l, [champ]: val } : l)))
 
@@ -256,53 +256,41 @@ export function ElementsForm({
           value={JSON.stringify(hs.map((l) => ({ ...l, du: l.du || null, au: l.au || null })))}
         />
 
-        <Section titre="Transport" aide="Abonnement (Navigo ou équivalent) : la moitié est prise en charge, sur justificatif.">
-          {reconduire && transport === 'non' && (
-            <button
-              type="button"
-              onClick={() => {
-                setTransport('oui')
-                setMontant(precedent?.transport_amount != null ? String(precedent.transport_amount) : '')
-              }}
-              className="mb-3 cursor-pointer rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-navy hover:bg-cream-muted"
-            >
-              Reconduire l’abonnement du mois dernier
-              {precedent?.transport_amount ? ` (${money(precedent.transport_amount)})` : ''}
-            </button>
-          )}
-          {transport === 'annuel' && (
-            <p className="mb-3 text-xs text-navy/70">Votre abonnement annuel est déjà enregistré : rien à saisir ni à joindre chaque mois.</p>
-          )}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Select id="transport" name="transport" label="Abonnement" value={transport} onChange={(e) => setTransport(e.target.value)}>
-              <option value="non">Non</option>
-              <option value="oui">Oui</option>
-              <option value="annuel">Abonnement annuel, déjà transmis</option>
+        <Section
+          titre="Transport"
+          aide="À déclarer seulement en cas de changement : nouvel abonnement, changement de tarif ou fin d’abonnement. Un abonnement qui continue sans changer n’est pas à redéclarer."
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select id="transport" name="transport" label="Changement d’abonnement ce mois-ci ?" value={transport} onChange={(e) => setTransport(e.target.value)}>
+              <option value="non">Non, rien ne change</option>
+              <option value="nouvel_abonnement">Nouvel abonnement</option>
+              <option value="changement_tarif">Changement de tarif</option>
+              <option value="fin_abonnement">Fin d’abonnement</option>
             </Select>
-            {transport === 'oui' && (
+            {transport !== 'non' && (
               <>
+                <Input id="transport_date" name="transport_date" type="date" label="Date du changement" value={dateTransport} onChange={(e) => setDateTransport(e.target.value)} required />
                 <Input
                   id="transport_amount"
                   name="transport_amount"
                   type="number"
                   step="0.01"
                   min="0"
-                  label="Montant mensuel"
+                  label="Montant total réglé"
                   value={montant}
                   onChange={(e) => setMontant(e.target.value)}
-                  hint={montant ? `Prise en charge : ${money(priseEnChargeTransport(Number(montant)))} (50 %)` : undefined}
-                  required
+                  hint={transport === 'fin_abonnement' ? 'Facultatif pour une fin d’abonnement.' : 'Le prix payé, tel quel : la prise en charge est calculée par la paie.'}
+                  required={transport !== 'fin_abonnement'}
                 />
                 <div>
-                  <span className="field-label">Justificatif du mois</span>
+                  <span className="field-label">Justificatif</span>
                   <input type="file" name="justificatif" accept="application/pdf,image/*" className={fichier} />
                   <p className="field-hint">
                     {existant?.transport_document
                       ? 'Déjà déposé ; un nouveau fichier le remplace.'
-                      : 'Obligatoire. PDF ou photo, 4 Mo au plus.'}
+                      : 'Obligatoire. PDF ou photo, 4 Mo au plus. Il est archivé sur votre fiche.'}
                   </p>
                 </div>
-                {reconduire && <input type="hidden" name="transport_renewed" value="on" />}
               </>
             )}
           </div>

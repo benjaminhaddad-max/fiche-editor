@@ -12,7 +12,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { ligneDuSalarie } from '@/lib/social/donnees'
 import { formatHeures, type PeriodeConge } from '@/lib/social/jours'
 import { lireParametres, requireEquipeSocial } from '@/lib/social/parametres'
-import { MUTUELLE_LABEL, priseEnChargeTransport, PROFIL_LABEL, STATUT_LABEL, STATUT_STYLE } from '@/lib/social/types'
+import { MUTUELLE_LABEL, CHANGEMENT_TRANSPORT_LABEL, PROFIL_LABEL, STATUT_LABEL, STATUT_STYLE } from '@/lib/social/types'
 
 const fr = (d: string) => d.split('-').reverse().join('/')
 
@@ -137,11 +137,11 @@ export default async function FicheSocialPage({
               ) : (
                 <dl className="divide-y divide-line/60">
                   <Ligne titre="Transport">
-                    {s.transport
-                      ? `${money(s.transport_amount)} par mois — prise en charge ${money(priseEnChargeTransport(s.transport_amount))} (50 %)${s.transport_renewed ? ' · reconduit' : ''}`
-                      : s.transport_annuel
-                        ? 'Abonnement annuel, déjà transmis'
-                        : 'Pas d’abonnement'}
+                    {s.transport && s.transport_changement
+                      ? `${CHANGEMENT_TRANSPORT_LABEL[s.transport_changement]}${s.transport_date ? ` au ${s.transport_date.split('-').reverse().join('/')}` : ''}${s.transport_amount != null ? ` — ${money(s.transport_amount)} réglés` : ''}`
+                      : s.transport
+                        ? `${money(s.transport_amount)} par mois (ancienne déclaration mensuelle)`
+                        : 'Pas de changement d’abonnement'}
                   </Ligne>
                   <Ligne titre="Congés payés">{periodesTexte(s.paid_leave_periods)}</Ligne>
                   <Ligne titre="Congé sans solde">{periodesTexte(s.unpaid_leave_periods)}</Ligne>

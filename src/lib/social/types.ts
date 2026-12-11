@@ -77,7 +77,18 @@ export const MUTUELLE_LABEL: Record<Mutuelle, string> = {
   inconnu: '—',
 }
 
-/** La prise en charge du transport par l'employeur. */
+/**
+ * Transport : le salarié ne déclare qu'un changement (Shirel, 11/12/2026).
+ * Les abonnements en cours sont connus de Net Paye ; rien à redire chaque mois.
+ */
+export type ChangementTransport = 'nouvel_abonnement' | 'changement_tarif' | 'fin_abonnement'
+export const CHANGEMENT_TRANSPORT_LABEL: Record<ChangementTransport, string> = {
+  nouvel_abonnement: 'Nouvel abonnement',
+  changement_tarif: 'Changement de tarif',
+  fin_abonnement: 'Fin d’abonnement',
+}
+
+/** La prise en charge du transport par l'employeur (calculée par Net Paye, pour l'affichage seulement). */
 export const TAUX_TRANSPORT = 0.5
 export const priseEnChargeTransport = (montant: number | null | undefined) =>
   montant ? Math.round(montant * TAUX_TRANSPORT * 100) / 100 : 0

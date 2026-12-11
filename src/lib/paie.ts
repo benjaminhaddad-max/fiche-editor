@@ -20,6 +20,10 @@ export interface LignePaie {
    * l'écart entre l'heure de début et de fin. null : forfait sans horaire.
    */
   heures: number | null
+  /** Présentiel, distanciel ou hybride, quand la mission le dit. */
+  modalite: 'presentiel' | 'distanciel' | 'hybride' | null
+  /** Le mode de tarification : à l'heure ou au forfait. */
+  tarification: string | null
   /** Pourcentage retiré du montant convenu, du fait du contrat. */
   abattement: number
   categorie: string
@@ -79,7 +83,7 @@ export async function lignesPaie(debut: string, fin: string, opts: { avecEnvoyee
     .from('inv_missions')
     .select(
       `id, kind, detail, start_date, quantity, unit_amount_ht, total_ht, abatement_rate, status, payroll_batch_id, manager_id,
-       pricing_type, start_time, end_time,
+       pricing_type, start_time, end_time, modality,
        provider:inv_providers!inner(id, legal_name, employment_type),
        category:inv_categories(name),
        manager:inv_users!inv_missions_manager_id_fkey(full_name)`
@@ -108,6 +112,7 @@ export async function lignesPaie(debut: string, fin: string, opts: { avecEnvoyee
     pricing_type: string | null
     start_time: string | null
     end_time: string | null
+    modality: 'presentiel' | 'distanciel' | 'hybride' | null
     provider: { id: string; legal_name: string; employment_type: Employment }
     category: { name: string } | null
     manager: { full_name: string } | null
@@ -124,6 +129,8 @@ export async function lignesPaie(debut: string, fin: string, opts: { avecEnvoyee
       unit: Number(m.unit_amount_ht),
       total: Number(m.total_ht),
       heures: heuresMission(m),
+      modalite: m.modality ?? null,
+      tarification: m.pricing_type ?? null,
       abattement: Number(m.abatement_rate ?? 0),
       categorie: m.category?.name ?? '—',
       manager: m.manager?.full_name ?? '—',

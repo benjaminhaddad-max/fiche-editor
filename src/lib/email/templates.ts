@@ -874,7 +874,7 @@ export async function templates(brand?: BrandId) {
        <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">
          <li style="margin-bottom:4px;">vos heures supplémentaires ;</li>
          <li style="margin-bottom:4px;">vos congés payés ou sans solde ;</li>
-         <li style="margin-bottom:4px;">votre abonnement de transport, avec le justificatif ;</li>
+         <li style="margin-bottom:4px;">un changement d’abonnement de transport (nouvel abonnement, nouveau tarif ou fin), avec le justificatif — rien à déclarer s’il ne change pas ;</li>
          <li>votre choix sur la mutuelle d’entreprise.</li>
        </ul>
        <p style="margin:0 0 12px;">À renseigner <strong>avant le ${formatDateLong(p.deadline)}</strong>.
@@ -891,7 +891,7 @@ export async function templates(brand?: BrandId) {
       `<p style="margin:0 0 12px;">Bonjour ${p.name},</p>
        <p style="margin:0 0 12px;">Pour préparer votre bulletin de ${p.label}, indiquez en une minute${p.vacataire ? ' (vos missions du mois sont reprises d’office)' : ''} :</p>
        <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">
-         <li style="margin-bottom:4px;">votre abonnement de transport, avec le justificatif ;</li>
+         <li style="margin-bottom:4px;">un changement d’abonnement de transport (nouvel abonnement, nouveau tarif ou fin), avec le justificatif — rien à déclarer s’il ne change pas ;</li>
          <li style="margin-bottom:4px;">vos congés payés, sans solde ou arrêts ;</li>
          <li style="margin-bottom:4px;">vos heures supplémentaires et qui les a validées ;</li>
          <li>votre situation de mutuelle.</li>
@@ -948,16 +948,17 @@ export async function templates(brand?: BrandId) {
     lignes: number
     manquants: string[]
     pieces: string[]
-    transport?: { salaries: number; rembourse: number } | null
-    /** Vacataires : le net à payer de chacun, à ne jamais saisir comme un brut. */
-    /** Avec un taux (propre à chaque vacataire) : quantité × taux brut, calculés depuis le net. */
-    netVacataires?: { nom: string; net: number; heures?: number; quantite?: number; unite?: string; tauxBrut?: number; brut?: number; tauxCotisations?: number }[]
-    /** Nombre de relevés de vacations joints, à faire signer. */
+    /** Transport : seulement les changements d'abonnement du mois (nouvel abonnement, tarif, fin). */
+    transport?: { lignes: { nom: string; type: string; date: string; montant: number | null }[] } | null
+    /** Vacataires : le net à payer de chacun, tel quel (pas un brut), ses heures et son taux. */
+    netVacataires?: { nom: string; net: number; presentiel: number; distanciel: number; nonPrecise: number; taux: string }[]
+    /** Relevés de vacations joints (seulement si le brut est recalculé, voir BRUT_DEPUIS_NET). */
     releves?: number
   }) => {
-    const pct = (t?: number) => `${String(t ?? 0).replace('.', ',')} %`
-    const brut = (p.netVacataires ?? []).filter((v) => v.quantite != null)
-    const nets = (p.netVacataires ?? []).filter((v) => v.quantite == null)
+    const e = (v: number) => v.toFixed(2).replace('.', ',')
+    const h = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',')
+    const nets = p.netVacataires ?? []
+    const fr = (d: string) => d.split('-').reverse().join('/')
     return {
     subject: `${m.company.name} — éléments variables de ${p.label} (${p.groupe})`,
     html: layout(m,
@@ -965,13 +966,12 @@ export async function templates(brand?: BrandId) {
       `<p style="margin:0 0 12px;">Bonjour ${p.nom},</p>
        <p style="margin:0 0 12px;">Vous trouverez en pièce jointe le fichier d’import Silae des éléments variables de ${p.label} — ${p.groupe.toLowerCase()} : ${p.salaries} salarié(s), ${p.lignes} ligne(s), au format Matricule / Code / Valeur / Date début / Date fin. Toutes les lignes ont été validées par l’équipe paie.</p>
        ${p.manquants.length ? `<p style="margin:0 0 12px;color:#9a3412;">Code Silae encore à nous indiquer, laissé vide dans le fichier : ${p.manquants.join(', ')}.</p>` : ''}
-       ${brut.length ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires : quantité × taux brut.</strong> Le taux brut est calculé à partir du net que le vacataire doit toucher, avec le taux de cotisations salariales propre à chacun (indiqué ci-dessous) : brut × (1 − taux) redonne ce net au centime. Si Silae applique un autre taux pour l’un d’eux, merci de nous le dire avant l’édition des bulletins : le net à payer, lui, ne doit pas changer. Chaque vacataire a ses lignes, même à 0 : sans ligne, Silae reprendrait le mois précédent. Récapitulatif joint (recapitulatif-brut-vacataires)${p.releves ? `, et ${p.releves} relevé(s) de vacations à signer` : ''}.</p>
-       <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${brut.map((v) => `<li>${v.nom} : ${String(v.quantite).replace('.', ',')} ${v.unite ?? ''} × ${(v.tauxBrut ?? 0).toFixed(4).replace('.', ',')} € = ${(v.brut ?? 0).toFixed(2).replace('.', ',')} € brut (cotisations ${pct(v.tauxCotisations)}) · <strong>${v.net.toFixed(2).replace('.', ',')} € net à payer</strong>${v.heures != null ? ` · ${String(v.heures).replace('.', ',')} h` : ''}</li>`).join('')}</ul>` : ''}
-       ${nets.length ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires${brut.length ? ' sans taux de cotisations connu' : ''} : montants NETS À PAYER, pas des bruts.</strong> Le brut est à reconstituer dans Silae pour que le salarié touche exactement ce net. Chaque vacataire a sa ligne, même à 0 € : sans ligne, Silae reprendrait le montant du mois précédent. Récapitulatif joint (recapitulatif-${brut.length ? 'brut' : 'net'}-vacataires), avec les heures.</p>
-       <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${nets.map((v) => `<li>${v.nom} : <strong>${v.net.toFixed(2).replace('.', ',')} € net à payer</strong>${v.heures != null ? ` · ${String(v.heures).replace('.', ',')} h` : ''}</li>`).join('')}</ul>` : ''}
-       ${p.transport ? `<p style="margin:0 0 12px;"><strong>Transport à saisir à la main</strong> : il n’est pas dans le fichier d’import (code Silae en attente). Le récapitulatif joint donne, pour ${p.transport.salaries} salarié(s), l’abonnement et le montant remboursé à 50 % (${p.transport.rembourse.toFixed(2).replace('.', ',')} € au total), avec les justificatifs.</p>` : ''}
+       ${nets.length ? `<p style="margin:0 0 6px;padding:10px 14px;background:#fff4e5;border-radius:8px;"><strong>Vacataires : montants NETS À PAYER, pas des bruts.</strong> Le net part tel quel : le brut est à reconstituer dans Silae pour que le salarié touche exactement ce net. Chaque vacataire a sa ligne, même à 0 € : sans ligne, Silae reprendrait le montant du mois précédent. Le récapitulatif joint (recapitulatif-net-vacataires) donne pour chacun le net, les heures en présentiel et en distanciel, et le taux de son contrat (ou le nombre d’étudiants accompagnés en coaching).</p>
+       <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${nets.map((v) => `<li>${v.nom} : <strong>${e(v.net)} € net à payer</strong> · présentiel ${h(v.presentiel)} h · distanciel ${h(v.distanciel)} h${v.nonPrecise ? ` · ${h(v.nonPrecise)} h sans modalité précisée` : ''}${v.taux ? ` · ${v.taux}` : ''}</li>`).join('')}</ul>` : ''}
+       ${p.transport?.lignes.length ? `<p style="margin:0 0 6px;"><strong>Transport : changements d’abonnement du mois</strong> (les abonnements en cours ne changent pas). Montant total réglé par le salarié ; la prise en charge à 50 % est à calculer dans Silae. Récapitulatif joint (recapitulatif-transport) :</p>
+       <ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.transport.lignes.map((t) => `<li>${t.nom} : ${t.type} au ${fr(t.date)}${t.montant != null ? ` · ${e(t.montant)} € réglés` : ''}</li>`).join('')}</ul>` : ''}
        ${p.pieces.length ? `<p style="margin:0 0 6px;">Justificatifs joints :</p><ul style="margin:0 0 12px;padding-left:18px;color:#3b4c63;">${p.pieces.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
-       ${brut.length ? '<p style="margin:0;">Le net à payer de chaque vacataire est celui du récapitulatif : c’est lui qui fait foi.</p>' : '<p style="margin:0;">Les montants des vacataires sont des nets : le brut est à reconstituer dans Silae.</p>'}`
+       ${nets.length ? '<p style="margin:0;">Les montants des vacataires sont des nets : le brut est à reconstituer dans Silae.</p>' : ''}`
     ),
     }
   },

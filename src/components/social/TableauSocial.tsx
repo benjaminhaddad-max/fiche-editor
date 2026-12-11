@@ -10,7 +10,7 @@ import { Card } from '@/components/ui/Page'
 import { SubmitButton } from '@/components/ui/SubmitButton'
 import { formatDate, money } from '@/lib/format'
 import type { LigneSocial } from '@/lib/social/donnees'
-import { MUTUELLE_LABEL, PROFIL_LABEL, priseEnChargeTransport, STATUT_LABEL, STATUT_STYLE, type GroupeSocial } from '@/lib/social/types'
+import { MUTUELLE_LABEL, PROFIL_LABEL, CHANGEMENT_TRANSPORT_LABEL, STATUT_LABEL, STATUT_STYLE, type GroupeSocial } from '@/lib/social/types'
 
 function Retour({ r }: { r: Resultat }) {
   return (
@@ -148,7 +148,8 @@ export function TableauSocial({ mois, groupe, lignes }: { mois: string; groupe: 
                     <td className="px-3 py-3 text-navy/80">
                       {!r ? '—' : s.transport ? (
                         <span>
-                          {money(s.transport_amount)} → {money(priseEnChargeTransport(s.transport_amount))}
+                          {s.transport_changement ? CHANGEMENT_TRANSPORT_LABEL[s.transport_changement].toLowerCase() : 'abonnement'}
+                          {s.transport_amount != null ? ` · ${money(s.transport_amount)}` : ''}
                           {s.transport_document && <FileText size={12} className="ml-1 inline text-gold-dark" aria-label="justificatif" />}
                         </span>
                       ) : s.transport_annuel ? (

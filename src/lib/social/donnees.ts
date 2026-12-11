@@ -186,12 +186,20 @@ export function missionsBrut(l: Pick<LigneSocial, 'missions'>): MissionBrut[] {
 }
 
 /**
+ * Le net part tel quel chez Net Paye, sans conversion en brut (Shirel,
+ * 11/12/2026 : « laisser vides les taux net → brut »). Net Paye
+ * reconstitue le brut dans Silae. Repasser à true pour revenir au calcul
+ * quantité × taux brut depuis le taux de cotisations de chaque fiche.
+ */
+export const BRUT_DEPUIS_NET = false
+
+/**
  * La paire quantité × taux brut d'un vacataire, ou null tant que son taux
  * de cotisations (réglé sur sa fiche, un par vacataire) est vide.
  */
 export function paireDuVacataire(l: LigneSocial, net = l.netMissions): PaireSilae | null {
   const tauxCotisations = l.salarie.tauxCotisations ?? null
-  if (tauxCotisations == null || l.salarie.profil !== 'vacataire') return null
+  if (!BRUT_DEPUIS_NET || tauxCotisations == null || l.salarie.profil !== 'vacataire') return null
   return paireSilae(net > 0 ? missionsBrut(l) : [], Math.max(net, 0), tauxCotisations)
 }
 
@@ -223,4 +231,61 @@ export function contenuFichier(tableau: LigneSocial[], codes: CodesSilae): {
     ),
   ]
   return { retenues, aZero, aValider, lignes }
+}
+
+export interface DetailVacataire {
+  presentiel: number
+  distanciel: number
+  /** Heures dont la mission ne dit pas présentiel ou distanciel (hybride compris). */
+  nonPrecise: number
+  /** Les forfaits sans horaire, hors heures. */
+  forfaits: number
+  /** Les taux horaires nets (après abattement) du mois, ex. « 9,60 €/h ». */
+  tauxHoraires: string[]
+}
+
+const euros = (v: number) => v.toFixed(2).replace('.', ',')
+
+/** Heures présentiel / distanciel et taux horaires nets des missions acquises d'un vacataire. */
+export function detailVacataire(l: Pick<LigneSocial, 'missions'>): DetailVacataire {
+  const acquises = l.missions.filter((m) => estAcquise(m.status))
+  const somme = (f: (m: LignePaie) => boolean) =>
+    Math.round(acquises.filter((m) => m.heures != null && f(m)).reduce((t, m) => t + (m.heures ?? 0), 0) * 100) / 100
+  const taux = new Set<number>()
+  for (const m of acquises) {
+    if (m.tarification !== 'forfait_horaire') continue
+    taux.add(Math.round(m.unit * (1 - m.abattement / 100) * 100) / 100)
+  }
+  return {
+    presentiel: somme((m) => m.modalite === 'presentiel'),
+    distanciel: somme((m) => m.modalite === 'distanciel'),
+    nonPrecise: somme((m) => m.modalite !== 'presentiel' && m.modalite !== 'distanciel'),
+    forfaits: acquises.filter((m) => m.heures == null).length,
+    tauxHoraires: [...taux].sort((a, b) => a - b).map((t) => `${euros(t)} €/h`),
+  }
+}
+
+/** Le nombre d'étudiants accompagnés de chaque fiche sous contrat de coaching actif. */
+export async function etudiantsCoaching(ids: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  if (!ids.length) return out
+  const { data } = await createServiceClient()
+    .from('inv_coaching_contracts')
+    .select('provider_id, headcount, status, contract_type')
+    .in('provider_id', ids)
+    .eq('status', 'active')
+    .eq('contract_type', 'coaching')
+  for (const c of (data ?? []) as { provider_id: string; headcount: number | null; contract_type: string | null }[]) {
+    if (c.headcount == null) continue
+    out.set(c.provider_id, (out.get(c.provider_id) ?? 0) + Number(c.headcount))
+  }
+  return out
+}
+
+/** Le « taux du contrat » lisible : taux horaires nets, étudiants accompagnés, forfaits. */
+export function tauxDuContrat(d: DetailVacataire, etudiants: number | undefined): string {
+  const morceaux = [...d.tauxHoraires]
+  if (etudiants != null) morceaux.push(`coaching : ${etudiants} étudiant(s) accompagné(s)`)
+  if (d.forfaits) morceaux.push(`${d.forfaits} forfait(s) sans horaire`)
+  return morceaux.join(' ; ')
 }

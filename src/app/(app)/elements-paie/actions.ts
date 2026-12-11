@@ -8,7 +8,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { maintenantParis, moisASaisir } from '@/lib/social/calendrier'
 import { dispenseEnCours, etatDispense, SITUATIONS, texteSigne, type SituationDispense } from '@/lib/social/dispense'
 import { dernieresDispenses } from '@/lib/social/donnees'
-import { lireConges, lireHeuresSup, SchemaFormulaire } from '@/lib/social/formulaire'
+import { lireConges, lireHeuresSup, lireTransport, SchemaFormulaire } from '@/lib/social/formulaire'
 import { lireParametres } from '@/lib/social/parametres'
 import { deposerPiece } from '@/lib/social/pieces'
 import { requireSalarie } from '@/lib/social/salarie'
@@ -84,6 +84,8 @@ export async function rienASignaler(_prev: ElementsResult, fd: FormData): Promis
         sick_leave_end: null,
         transport: false,
         transport_annuel: false,
+        transport_changement: null,
+        transport_date: null,
         transport_amount: null,
         ...(dispenseEnCours(etat) ? { mutuelle: 'dispense' } : {}),
         status: 'a_valider',
@@ -181,12 +183,14 @@ export async function enregistrerElements(_prev: ElementsResult, fd: FormData): 
     }
   }
 
-  const transport = v.transport === 'oui'
-  const montant = v.transport_amount === '' || v.transport_amount === undefined ? null : Number(v.transport_amount)
-  if (transport && !montant) return { error: 'Transport : indiquez le montant de l’abonnement.' }
-  // Le justificatif est obligatoire (§5), même quand on reconduit l'abonnement.
+  // Transport : seulement un changement d'abonnement (Shirel, 11/12/2026).
+  const tr = lireTransport(v)
+  if ('erreur' in tr) return { error: tr.erreur }
+  const transport = tr.transport
+  const montant = tr.transport_amount
+  // Le justificatif reste obligatoire pour tout changement ; il est archivé sur la fiche.
   if (transport && !transportDoc.id && !avant?.transport_document) {
-    return { error: 'Transport : le justificatif du mois est obligatoire (PDF ou photo).' }
+    return { error: 'Transport : le justificatif du changement est obligatoire (PDF ou photo).' }
   }
 
   // L'arrêt de travail aussi : pas de jours d'arrêt sans le document.
@@ -209,10 +213,9 @@ export async function enregistrerElements(_prev: ElementsResult, fd: FormData): 
       overtime_lines: hs.lignes,
       ...conges,
       ...(arretDoc.id ? { sick_leave_document: arretDoc.id } : {}),
-      transport,
-      transport_annuel: v.transport === 'annuel',
-      transport_amount: transport ? montant : null,
-      transport_renewed: transport && v.transport_renewed === 'on',
+      ...tr,
+      transport_annuel: false,
+      transport_renewed: false,
       ...(transportDoc.id ? { transport_document: transportDoc.id } : {}),
       mutuelle: v.mutuelle,
       mutuelle_detail:
@@ -240,7 +243,7 @@ export async function enregistrerElements(_prev: ElementsResult, fd: FormData): 
       sans_solde: conges.unpaid_leave_days,
       arret: conges.sick_leave_days,
       periodes: { cp: conges.paid_leave_periods, sans_solde: conges.unpaid_leave_periods, arret: conges.sick_leave_periods },
-      transport: transport ? montant : null,
+      transport: transport ? { changement: tr.transport_changement, date: tr.transport_date, montant } : null,
       mutuelle: v.mutuelle,
       ...(signature ? { dispense_signee: { situation: signature.situation, echeance: signature.echeance } } : {}),
     },

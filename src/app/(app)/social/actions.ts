@@ -11,11 +11,10 @@ import { INVOICE_BUCKET } from '@/lib/invoice/store'
 import { ouvrirIdentite } from '@/lib/personnes'
 import { createServiceClient } from '@/lib/supabase/service'
 import { completerCalendrier } from '@/lib/social/calendrier'
-import { contenuFichier, heuresDuMois, ligneDuSalarie, paireDuVacataire, tableauDuMois, type LigneSocial } from '@/lib/social/donnees'
+import { BRUT_DEPUIS_NET, contenuFichier, detailVacataire, etudiantsCoaching, ligneDuSalarie, tableauDuMois, tauxDuContrat, type LigneSocial } from '@/lib/social/donnees'
 import { releveDe } from '@/lib/social/releve-donnees'
-import { UNITE_LABEL } from '@/lib/social/brut'
 import { lignesImport, lireCsv, lireXlsx } from '@/lib/social/fichier'
-import { lireConges, lireHeuresSup, SchemaFormulaire } from '@/lib/social/formulaire'
+import { lireConges, lireHeuresSup, lireTransport, SchemaFormulaire } from '@/lib/social/formulaire'
 import { importerSalaries, type ResultatImport } from '@/lib/social/import'
 import { adressesNetPaye, CODES_DEFAUT, ecrireParametres, lireParametres, requireEquipeSocial } from '@/lib/social/parametres'
 import { deposerPiece } from '@/lib/social/pieces'
@@ -165,7 +164,7 @@ const CHAMPS_TRACES = [
   'paid_leave_periods', 'paid_leave_days',
   'unpaid_leave_periods', 'unpaid_leave_days',
   'sick_leave_periods', 'sick_leave_days',
-  'transport', 'transport_annuel', 'transport_amount', 'mutuelle', 'mutuelle_detail', 'comment', 'overtime_hours', 'overtime_lines',
+  'transport', 'transport_changement', 'transport_date', 'transport_amount', 'mutuelle', 'mutuelle_detail', 'comment', 'overtime_hours', 'overtime_lines',
 ] as const
 
 /**
@@ -199,12 +198,12 @@ export async function corrigerSaisie(_p: Resultat, fd: FormData): Promise<Result
     if (r.id) pieces[colonne] = r.id
   }
 
-  const transport = v.transport === 'oui'
+  const tr = lireTransport(v)
+  if ('erreur' in tr) return { error: tr.erreur }
   const nouveau = {
     ...conges,
-    transport,
-    transport_annuel: v.transport === 'annuel',
-    transport_amount: transport && v.transport_amount !== '' && v.transport_amount !== undefined ? Number(v.transport_amount) : null,
+    ...tr,
+    transport_annuel: false,
     mutuelle: v.mutuelle,
     mutuelle_detail: v.mutuelle_detail || null,
     comment: v.comment || null,
@@ -317,7 +316,9 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
 
   const db = createServiceClient()
   // Les justificatifs, en pièces jointes tant que le total reste raisonnable.
-  const ids = retenues.flatMap((l) => [l.saisie.transport ? l.saisie.transport_document : null, l.saisie.sick_leave_document, l.saisie.mutuelle_document]).filter(Boolean) as string[]
+  // Le justificatif de transport reste archivé sur la fiche : il ne part
+  // plus chez Net Paye (Shirel, 11/12/2026).
+  const ids = retenues.flatMap((l) => [l.saisie.sick_leave_document, l.saisie.mutuelle_document]).filter(Boolean) as string[]
   const { data: docs } = ids.length
     ? await db.from('inv_documents').select('id, path, filename, label, provider_id').in('id', ids)
     : { data: [] }
@@ -351,43 +352,38 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
   // mail et un récapitulatif joint le disent en toutes lettres.
   // Chaque vacataire y figure, même à 0, avec ses heures : sans ligne,
   // Silae reprend le mois précédent.
-  const netVacataires = groupe === 'vacataires'
-    ? [...retenues, ...aZero]
-        .filter((l) => l.salarie.profil === 'vacataire')
-        .map((l) => {
-          const zero = aZero.includes(l)
-          const h = zero ? { heures: 0, sansHoraire: 0 } : heuresDuMois(l)
-          const paire = paireDuVacataire(l, zero ? 0 : l.netMissions)
-          return { matricule: l.salarie.matricule ?? '', nom: l.salarie.nom, net: zero ? 0 : Math.round(l.netMissions * 100) / 100, ...h, paire, taux: l.salarie.tauxCotisations ?? null }
-        })
-    : []
-  // Le taux est propre à chaque vacataire : ceux qui l'ont partent en
-  // quantité × taux brut, les autres en net (Silae reconstitue le brut).
-  const avecBrut = netVacataires.some((v) => v.paire)
+  const vacs = groupe === 'vacataires' ? [...retenues, ...aZero].filter((l) => l.salarie.profil === 'vacataire') : []
+  const etudiants = await etudiantsCoaching(vacs.map((l) => l.salarie.providerId))
+  const netVacataires = vacs.map((l) => {
+    const zero = aZero.includes(l)
+    const d = zero ? { presentiel: 0, distanciel: 0, nonPrecise: 0, forfaits: 0, tauxHoraires: [] } : detailVacataire(l)
+    return {
+      matricule: l.salarie.matricule ?? '',
+      nom: l.salarie.nom,
+      net: zero ? 0 : Math.round(l.netMissions * 100) / 100,
+      ...d,
+      taux: tauxDuContrat(d, etudiants.get(l.salarie.providerId)),
+    }
+  })
+  // Une ligne par vacataire, même à 0 : le net à payer tel quel (pas de
+  // conversion en brut, Shirel 11/12/2026), ses heures en présentiel et en
+  // distanciel, le taux de son contrat (ou ses étudiants en coaching).
   if (netVacataires.length) {
     const n = (v: number, d = 2) => v.toFixed(d).replace('.', ',')
     const champ = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
-    const tete = !avecBrut
-      ? 'Matricule;Salarié;Net à payer (€);Heures effectuées;Heures non connues;Nature'
-      : 'Matricule;Salarié;Quantité;Unité;Taux brut (€);Brut (€);Net à payer (€);Heures effectuées;Heures non connues;Nature'
-    const corps = netVacataires.map((v) => {
-      const sans = v.sansHoraire ? `${v.sansHoraire} mission(s) au forfait sans horaire, non comptée(s)` : ''
-      const ligne = v.paire
-        ? [v.matricule, v.nom, n(v.paire.quantite), UNITE_LABEL[v.paire.unite], n(v.paire.tauxBrut, 4), n(v.paire.brut), n(v.net), n(v.heures), sans, `quantité × taux brut ; net de contrôle à ${String(v.taux ?? 0).replace('.', ',')} % de cotisations`]
-        : avecBrut
-          ? [v.matricule, v.nom, '', '', '', '', n(v.net), n(v.heures), sans, 'NET À PAYER (pas un brut) : taux de cotisations pas encore connu']
-          : [v.matricule, v.nom, n(v.net), n(v.heures), sans, 'NET À PAYER (pas un brut)']
-      return ligne.map(champ).join(';')
-    })
+    const tete = 'Matricule;Salarié;Net à payer (€);Heures en présentiel;Heures en distanciel;Heures sans modalité précisée;Taux du contrat (net) ou étudiants accompagnés;Nature'
+    const corps = netVacataires.map((v) =>
+      [v.matricule, v.nom, n(v.net), n(v.presentiel), n(v.distanciel), n(v.nonPrecise), v.taux, 'NET À PAYER (pas un brut)'].map(champ).join(';')
+    )
     pieceRecap.push({
-      name: `recapitulatif-${avecBrut ? 'brut' : 'net'}-vacataires-${mois}.csv`,
+      name: `recapitulatif-net-vacataires-${mois}.csv`,
       content: Buffer.from('\ufeff' + [tete, ...corps].join('\r\n') + '\r\n', 'utf8').toString('base64'),
     })
   }
   // Le relevé à signer de chaque vacataire payé ce mois-ci (demande de Shirel).
   const releves: { name: string; content: string }[] = []
   if (groupe === 'vacataires') {
-    for (const l of retenues.filter((x) => x.salarie.profil === 'vacataire' && x.netMissions > 0 && x.salarie.tauxCotisations != null)) {
+    for (const l of retenues.filter((x) => x.salarie.profil === 'vacataire' && x.netMissions > 0 && BRUT_DEPUIS_NET && x.salarie.tauxCotisations != null)) {
       const r = await releveDe(l, mois, l.salarie.tauxCotisations as number)
       releves.push({ name: r.nom, content: r.pdf.toString('base64') })
     }
@@ -403,12 +399,14 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
       lignes: lignes.length,
       manquants: manquants.map((m) => m.libelle),
       pieces: nomsPieces,
-      transport: recap.length ? { salaries: recap.length, rembourse: Math.round(recap.reduce((t, r) => t + r.rembourse, 0) * 100) / 100 } : null,
+      transport: recap.length ? { lignes: recap.map((r) => ({ nom: r.nom, type: r.changement.toLowerCase(), date: r.date, montant: r.montant })) } : null,
       netVacataires: netVacataires.map((v) => ({
         nom: v.nom,
         net: v.net,
-        heures: v.heures,
-        ...(v.paire ? { quantite: v.paire.quantite, unite: UNITE_LABEL[v.paire.unite], tauxBrut: v.paire.tauxBrut, brut: v.paire.brut, tauxCotisations: v.taux ?? undefined } : {}),
+        presentiel: v.presentiel,
+        distanciel: v.distanciel,
+        nonPrecise: v.nonPrecise,
+        taux: v.taux,
       })),
       releves: releves.length,
     }),
@@ -504,7 +502,7 @@ export async function envoyerNetPaye(_p: Resultat, fd: FormData): Promise<Result
   })
   rafraichir()
   return {
-    success: `Envoyé à ${params.netpayeNom} (${params.netpayeEmail}) : ${retenues.length} salarié(s), ${lignes.length} ligne(s), ${jointes.length} justificatif(s)${recap.length ? `, récapitulatif transport (${recap.length} salarié(s))` : ""}.`,
+    success: `Envoyé à ${params.netpayeNom} (${params.netpayeEmail}) : ${retenues.length} salarié(s), ${lignes.length} ligne(s), ${jointes.length} justificatif(s)${recap.length ? `, récapitulatif transport (${recap.length} changement(s))` : ""}.`,
     ...(manquants.length ? { error: `Codes Silae manquants, laissés vides : ${manquants.map((m) => m.libelle).join(', ')}.` } : {}),
   }
 }

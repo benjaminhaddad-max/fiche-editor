@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { agregat, chevauchement, lirePeriodes, REGLE_DEFAUT, type PeriodeConge, type RegleJours } from './jours'
-import { VALIDEURS_HEURES_SUP, type LigneHeuresSup } from './types'
+import { VALIDEURS_HEURES_SUP, type ChangementTransport, type LigneHeuresSup } from './types'
 
 /**
  * Le formulaire mensuel, lu côté serveur. Partagé entre la saisie du
@@ -11,9 +11,10 @@ import { VALIDEURS_HEURES_SUP, type LigneHeuresSup } from './types'
 
 export const SchemaFormulaire = z.object({
   period: z.string().regex(/^\d{4}-\d{2}$/),
-  transport: z.enum(['oui', 'non', 'annuel']),
-  transport_amount: z.union([z.coerce.number<number>().min(0).max(1000), z.literal('')]).optional(),
-  transport_renewed: z.string().optional(),
+  /** Seulement un changement d'abonnement : « non » quand rien ne change. */
+  transport: z.enum(['non', 'nouvel_abonnement', 'changement_tarif', 'fin_abonnement']),
+  transport_amount: z.union([z.coerce.number<number>().min(0).max(5000), z.literal('')]).optional(),
+  transport_date: z.string().optional(),
   mutuelle: z.enum(['adherent', 'dispense', 'changement']),
   mutuelle_detail: z.string().trim().max(500).optional(),
   comment: z.string().trim().max(1000).optional(),
@@ -105,4 +106,21 @@ export function lireConges(fd: FormData, regle: RegleJours = REGLE_DEFAUT): { co
     out[`${nom}_end`] = ag.fin
   }
   return { conges: out as unknown as Conges }
+}
+
+/**
+ * Le changement d'abonnement de transport déclaré, ou le message qui
+ * empêche l'enregistrement. Montant total réglé par le salarié (Net Paye
+ * calcule lui-même les 50 %), facultatif pour une fin d'abonnement.
+ */
+export function lireTransport(v: { transport: string; transport_amount?: number | ''; transport_date?: string }):
+  | { erreur: string }
+  | { transport: boolean; transport_changement: ChangementTransport | null; transport_date: string | null; transport_amount: number | null } {
+  if (v.transport === 'non') return { transport: false, transport_changement: null, transport_date: null, transport_amount: null }
+  const changement = v.transport as ChangementTransport
+  const date = (v.transport_date ?? '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { erreur: 'Transport : indiquez la date du changement.' }
+  const montant = v.transport_amount === '' || v.transport_amount === undefined ? null : Number(v.transport_amount)
+  if (changement !== 'fin_abonnement' && !montant) return { erreur: 'Transport : indiquez le montant total que vous avez réglé.' }
+  return { transport: true, transport_changement: changement, transport_date: date, transport_amount: montant }
 }

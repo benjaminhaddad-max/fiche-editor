@@ -9,8 +9,10 @@ import type { PaireSilae } from './brut'
 import type { EtatDispense } from './dispense'
 import { periodesDeLigne, type PeriodeConge } from './jours'
 import {
+  CHANGEMENT_TRANSPORT_LABEL,
   priseEnChargeTransport,
   VARIABLES,
+  type ChangementTransport,
   type LigneHeuresSup,
   type Mutuelle,
   type ProfilSocial,
@@ -63,7 +65,11 @@ export interface Saisie {
   sick_leave_end: string | null
   sick_leave_detail: string | null
   sick_leave_document: string | null
+  /** Un changement d'abonnement est déclaré ce mois-ci. */
   transport: boolean
+  transport_changement: ChangementTransport | null
+  transport_date: string | null
+  /** Montant total réglé par le salarié (pas divisé par 2). */
   transport_amount: number | null
   transport_document: string | null
   transport_renewed: boolean
@@ -114,6 +120,8 @@ export function lireSaisie(row: Record<string, unknown> | null | undefined, peri
     sick_leave_detail: s(r.sick_leave_detail),
     sick_leave_document: s(r.sick_leave_document),
     transport: Boolean(r.transport),
+    transport_changement: (s(r.transport_changement) as ChangementTransport | null) ?? null,
+    transport_date: s(r.transport_date),
     transport_amount: nn(r.transport_amount),
     transport_document: s(r.transport_document),
     transport_renewed: Boolean(r.transport_renewed),
@@ -141,8 +149,6 @@ export interface Anomalie {
   texte: string
 }
 
-/** Au-delà, un abonnement de transport mensuel est anormal (un Navigo mensuel fait moins de 100 €). */
-export const TRANSPORT_MAX = 100
 /** Au-delà, un volume d'heures supplémentaires sur un mois est inhabituel. */
 export const HEURES_SUP_MAX = 20
 
@@ -155,10 +161,9 @@ export function controler(sal: Salarie, x: Saisie, netMissions: number, dispense
   if (!sal.matricule) out.push({ code: 'matricule', texte: 'Salarié sans matricule Silae' })
   if (!aRepondu(x)) return out
   if (x.transport && !x.transport_document) out.push({ code: 'justif_transport', texte: 'Justificatif de transport manquant' })
-  if (x.transport && (!x.transport_amount || x.transport_amount <= 0))
-    out.push({ code: 'transport_montant', texte: 'Transport déclaré sans montant' })
-  if (x.transport && (x.transport_amount ?? 0) > TRANSPORT_MAX)
-    out.push({ code: 'transport_anormal', texte: `Montant de transport anormal (plus de ${TRANSPORT_MAX} €)` })
+  if (x.transport && x.transport_changement !== 'fin_abonnement' && (!x.transport_amount || x.transport_amount <= 0))
+    out.push({ code: 'transport_montant', texte: 'Changement de transport sans montant' })
+  if (x.transport && !x.transport_date) out.push({ code: 'transport_date', texte: 'Changement de transport sans date' })
   if (x.sick_leave_days > 0 && !x.sick_leave_document) out.push({ code: 'justif_arret', texte: 'Arrêt de travail sans justificatif' })
   // La dispense se signe une fois (dispense.ts) : signée et pas échue, plus
   // d'alerte, ni ce mois-ci ni les suivants. Échue, elle est à refaire.
@@ -277,25 +282,29 @@ export function csvSilae(lignes: LigneSilae[]): string {
 }
 
 /**
- * Récapitulatif transport joint à l'envoi Net Paye : salarié, abonnement,
- * montant remboursé à 50 %. Une ligne par salarié ayant déclaré un transport.
+ * Récapitulatif transport joint à l'envoi Net Paye (Shirel, 11/12/2026) :
+ * seulement les salariés qui déclarent un changement ce mois-ci (nouvel
+ * abonnement, changement de tarif, fin), avec la date et le montant total
+ * réglé. Pas de division par 2 : Net Paye calcule lui-même les 50 %.
  */
 export function recapTransport(
   retenues: { salarie: { matricule?: string | null; nom: string }; saisie: Saisie }[]
-): { matricule: string; nom: string; abonnement: number; rembourse: number }[] {
+): { matricule: string; nom: string; changement: string; date: string; montant: number | null }[] {
   return retenues
-    .filter((l) => l.saisie.transport && (l.saisie.transport_amount ?? 0) > 0)
+    .filter((l) => l.saisie.transport && l.saisie.transport_changement)
     .map((l) => ({
       matricule: l.salarie.matricule ?? '',
       nom: l.salarie.nom,
-      abonnement: Math.round((l.saisie.transport_amount ?? 0) * 100) / 100,
-      rembourse: priseEnChargeTransport(l.saisie.transport_amount),
+      changement: CHANGEMENT_TRANSPORT_LABEL[l.saisie.transport_changement as ChangementTransport],
+      date: l.saisie.transport_date ?? '',
+      montant: l.saisie.transport_amount == null ? null : Math.round(l.saisie.transport_amount * 100) / 100,
     }))
 }
 
 export function csvRecapTransport(lignes: ReturnType<typeof recapTransport>): string {
   const champ = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
-  const n = (v: number) => v.toFixed(2).replace('.', ',')
-  const corps = lignes.map((l) => [l.matricule, l.nom, n(l.abonnement), n(l.rembourse)].map(champ).join(';'))
-  return ['Matricule;Salarié;Abonnement (€);Remboursé à 50 % (€)', ...corps].join('\r\n') + '\r\n'
+  const n = (v: number | null) => (v == null ? '' : v.toFixed(2).replace('.', ','))
+  const fr = (d: string) => d.split('-').reverse().join('/')
+  const corps = lignes.map((l) => [l.matricule, l.nom, l.changement, fr(l.date), n(l.montant)].map(champ).join(';'))
+  return ['Matricule;Salarié;Type de changement;Date;Montant total réglé (€)', ...corps].join('\r\n') + '\r\n'
 }

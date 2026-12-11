@@ -106,10 +106,12 @@ test('les réglages partiels gardent le reste par défaut', () => {
 const SAL = { providerId: 'p', userId: null, nom: 'Sofia Klai', email: null, telephone: null, profil: 'alternant', matricule: '00063', entree: null, sortie: null }
 const CODES = { conges_payes: '300', sans_solde: '632', arret_maladie: '100', heures_sup: '', transport: '', mutuelle_dispense: '', mutuelle_changement: '', net_vacataire: '', heures_vacataire: '', quantite_vacataire: 'Q', taux_brut_vacataire: 'T' }
 
-test('contrôles : justificatif manquant, transport anormal, matricule', () => {
-  const x = sa.lireSaisie({ status: 'a_valider', submitted_at: 'x', transport: true, transport_amount: 150 }, '2026-11')
+test('contrôles : changement de transport sans justificatif ni date, matricule', () => {
+  const x = sa.lireSaisie({ status: 'a_valider', submitted_at: 'x', transport: true, transport_changement: 'nouvel_abonnement', transport_amount: 350 }, '2026-11')
   const codes = sa.controler(SAL, x, 0).map((a) => a.code)
-  assert.deepEqual(codes.sort(), ['justif_transport', 'transport_anormal'])
+  assert.deepEqual(codes.sort(), ['justif_transport', 'transport_date'])
+  const fin = sa.lireSaisie({ status: 'a_valider', submitted_at: 'x', transport: true, transport_changement: 'fin_abonnement', transport_date: '2026-11-30', transport_document: 'd' }, '2026-11')
+  assert.deepEqual(sa.controler(SAL, fin, 0).filter((a) => a.code.includes('transport')), [])
   assert.deepEqual(sa.controler({ ...SAL, matricule: null }, sa.lireSaisie(null, '2026-11'), 0).map((a) => a.code), ['matricule'])
   assert.ok(sa.controler({ ...SAL, profil: 'vacataire' }, sa.lireSaisie({ status: 'a_valider', submitted_at: 'x' }, '2026-11'), 0).some((a) => a.code === 'sans_mission'))
 })
@@ -135,12 +137,13 @@ test('export Silae : 50 % du transport, CP avec dates, codes manquants vides et 
   assert.deepEqual(sa.codesManquants(l).map((m) => m.variable), ['heures_sup', 'transport'])
 })
 
-test('transport : hors du fichier Silae par défaut, récapitulatif joint à la place', () => {
-  const x = sa.lireSaisie({ status: 'valide', submitted_at: 'x', transport: true, transport_amount: 90.8 }, '2026-11')
+test('transport : récapitulatif des seuls changements, montant total sans division par 2', () => {
+  const x = sa.lireSaisie({ status: 'valide', submitted_at: 'x', transport: true, transport_changement: 'changement_tarif', transport_date: '2026-12-01', transport_amount: 90.8 }, '2026-12')
   assert.equal(sa.lignesSilae(SAL, x, 0, CODES).length, 0)
-  const r = sa.recapTransport([{ salarie: SAL, saisie: x }])
-  assert.deepEqual(r.map((y) => [y.abonnement, y.rembourse]), [[90.8, 45.4]])
-  assert.match(sa.csvRecapTransport(r), /^Matricule;Salarié;Abonnement \(€\);Remboursé à 50 % \(€\)\r\n00063;.*;90,80;45,40\r\n$/)
+  const ancien = sa.lireSaisie({ status: 'valide', submitted_at: 'x', transport: true, transport_amount: 90.8 }, '2026-12')
+  const r = sa.recapTransport([{ salarie: SAL, saisie: x }, { salarie: { ...SAL, nom: 'Autre' }, saisie: ancien }])
+  assert.deepEqual(r.map((y) => [y.changement, y.date, y.montant]), [['Changement de tarif', '2026-12-01', 90.8]])
+  assert.match(sa.csvRecapTransport(r), /^Matricule;Salarié;Type de changement;Date;Montant total réglé \(€\)\r\n00063;Sofia Klai;Changement de tarif;01\/12\/2026;90,80\r\n$/)
 })
 
 test('transport : « Non » et abonnement annuel ne déclenchent aucune anomalie, ni récap', () => {
